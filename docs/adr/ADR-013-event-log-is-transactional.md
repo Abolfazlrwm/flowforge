@@ -2,7 +2,7 @@
 
 **Date:** 2026-10-22
 **Status:** Accepted
-**Related:** Phase 7 — Advanced Workflows (v0.8.0); the `TaskRunEvent` append-only
+**Related:** The advanced-workflows release (v0.8.0); the `TaskRunEvent` append-only
 event log; [ADR-011](ADR-011-custom-scheduler-and-transactional-outbox.md) (the
 outbox is already transactional with its state write, for the same reason)
 

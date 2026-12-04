@@ -14,7 +14,7 @@ from types import MappingProxyType
 from typing import Any
 
 #: A handler takes the task's config mapping. A non-``None`` return value is
-#: persisted into ``TaskRun.result`` when the task succeeds (Phase 6), and is the
+#: persisted into ``TaskRun.result`` when the task succeeds, and is the
 #: value an idempotent retry reuses instead of executing again.
 Handler = Callable[[Mapping[str, Any]], Any]
 

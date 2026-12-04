@@ -2,7 +2,7 @@
 # A CLI smoke test against a running stack.
 #
 #   docker compose up -d --build
-#   docker compose exec -T web python manage.py e2e_token
+#   docker compose exec -T web python -m tests.e2e.provision e2e
 #   export FLOWFORGE_URL=http://localhost:8000
 #   export FLOWFORGE_TOKEN="$(docker compose exec -T web cat /tmp/e2e_token | tr -d '\r\n')"
 #   ./examples/04_cli_walkthrough.sh
@@ -12,7 +12,7 @@
 set -euo pipefail
 
 : "${FLOWFORGE_URL:?set FLOWFORGE_URL (e.g. http://localhost:8000)}"
-: "${FLOWFORGE_TOKEN:?set FLOWFORGE_TOKEN (see `manage.py e2e_token`)}"
+: "${FLOWFORGE_TOKEN:?set FLOWFORGE_TOKEN (see `python -m tests.e2e.provision e2e`)}"
 
 step() { printf '\n=== %s ===\n' "$1"; }
 

@@ -8,8 +8,9 @@
 namespace: flowforge
 
 # If set, the chart does NOT create its own Secret and reads credentials from
-# this existing Secret instead. The keys it expects are:
-#   django-secret-key, database-url, rabbitmq-url, redis-url
+# this existing Secret instead. The keys it expects are the environment
+# variable names the pods read: DJANGO_SECRET_KEY, DATABASE_URL,
+# RABBITMQ_URL, REDIS_URL.
 existingSecret: ""
 
 image:

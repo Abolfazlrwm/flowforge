@@ -7,8 +7,8 @@ orchestration, and it belongs here.
 
 What this module deliberately does **not** do is schedule anything. Every task
 run is created in its initial state — ``READY`` if it has no dependencies,
-``PENDING`` otherwise — and nothing claims them. Picking the next task to run is
-Phase 4.
+``PENDING`` otherwise — and nothing claims them. Picking the next task to run
+is the scheduler's job.
 """
 
 from __future__ import annotations

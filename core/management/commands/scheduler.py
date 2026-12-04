@@ -1,7 +1,7 @@
 """Scheduler process: advance active runs and reclaim expired leases on an interval.
 
-This is one of the three Phase 4 processes from ADR-011. It decides *which* tasks
-dispatch (the worker, in Phase 5, decides who executes). It does not publish to the
+This is one of the three processes of the ADR-011 design. It decides *which* tasks
+dispatch (the worker decides who executes). It does not publish to the
 broker itself — it writes outbox rows that the publisher process delivers.
 
 The loop is intentionally boring: reclaim expired leases, advance every active run

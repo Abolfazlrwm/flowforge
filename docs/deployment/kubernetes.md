@@ -35,10 +35,10 @@ those three survive a failure. Then provide credentials via a Secret:
 
 ```bash
 kubectl create secret generic flowforge-secret -n flowforge \
-  --from-literal=django-secret-key="$(openssl rand -hex 32)" \
-  --from-literal=database-url="postgres://flowforge:PASSWORD@postgres:5432/flowforge" \
-  --from-literal=rabbitmq-url="amqp://flowforge:PASSWORD@rabbitmq:5672/" \
-  --from-literal=redis-url="redis://redis:6379/0"
+  --from-literal=DJANGO_SECRET_KEY="$(openssl rand -hex 32)" \
+  --from-literal=DATABASE_URL="postgres://flowforge:PASSWORD@postgres:5432/flowforge" \
+  --from-literal=RABBITMQ_URL="amqp://flowforge:PASSWORD@rabbitmq:5672/" \
+  --from-literal=REDIS_URL="redis://redis:6379/0"
 ```
 
 ## Install with Helm
@@ -78,7 +78,7 @@ kubectl apply -f deployment/kubernetes/manifests/flowforge.yaml
 ```
 
 The committed manifest is the chart's default output, so it pins
-`image: ghcr.io/abolfazlrwm/flowforge:1.0.0` — a tag CI does not publish. Replace
+`image: ghcr.io/abolfazlrwm/flowforge:1.0.2` — a tag CI does not publish. Replace
 the image with a `main-<sha>` tag or a digest before applying (or render the chart
 with `--set image.tag=…`, which is the supported path).
 

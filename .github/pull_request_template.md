@@ -2,11 +2,11 @@
 
 <!-- One paragraph. What behaviour is different after this PR, and why. -->
 
-## Phase
+## Area
 
-<!-- Which roadmap phase, or "none" for infrastructure and docs. -->
+<!-- Which part of the project (engine, API, SDK, deployment, docs), or "none". -->
 
-Phase:
+Area:
 
 ## Checklist
 
@@ -33,8 +33,8 @@ one that applies, or delete this section.
 ## Verification
 
 <!--
-Paste the evidence, not a claim. CI run URL, command output, probe payload.
-"Tests pass" is not evidence; the job name and result is.
+Evidence, not claims: the CI job name and result, a command's output, a probe
+payload.
 -->
 
 ```

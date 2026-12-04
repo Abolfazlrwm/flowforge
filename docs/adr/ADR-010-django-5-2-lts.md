@@ -1,17 +1,16 @@
 # ADR-010: Move to Django 5.2 LTS
 
 **Date:** 2026-10-19
-**Status:** Accepted — Owner decision
-**Supersedes:** The Django 5.1 pin established during Phase 0
+**Status:** Accepted
+**Supersedes:** The original Django 5.1 pin
 **Related:** [Issue #11](https://github.com/Abolfazlrwm/flowforge/issues/11)
 
 ## Context
 
-Phase 0 pinned `django>=5.1,<5.2`, resolving to Django 5.1.15. That pin was an
-explicit owner decision at the time.
+The first release pinned `django>=5.1,<5.2`, resolving to Django 5.1.15.
 
-While preparing Phase 1 it became apparent that Django 5.1 is no longer
-supported upstream. The official support table at
+While preparing the domain layer it became apparent that Django 5.1 is no
+longer supported upstream. The official support table at
 <https://www.djangoproject.com/download/> lists 5.1 under **Unsupported previous
 releases**:
 
@@ -33,9 +32,8 @@ that receives no fixes.
 **Move to Django 5.2 LTS.** The constraint becomes `django>=5.2,<5.3` and the
 classifier becomes `Framework :: Django :: 5.2`.
 
-This is an **owner decision**, made explicitly on 2026-10-19 in response to
-issue #11. It is recorded here so that no later reader has to infer whether the
-change was deliberate.
+The change was made on 2026-10-19 in response to issue #11 and is recorded here
+so no later reader has to infer whether it was deliberate.
 
 ## Rationale
 
@@ -43,10 +41,10 @@ change was deliberate.
   framework upgrade moves from "already overdue" to roughly eighteen months out.
 - **It is the same major line.** There is no rewrite. 5.2 adds
   `CompositePrimaryKey` and changes `Model.save()` behaviour for deferred fields;
-  both are relevant to Phase 1 model design and are better absorbed now, before
-  the domain models and their migrations exist.
-- **Phase 1 is the cheapest moment to change.** The migration history does not
-  exist yet. Upgrading after Phase 1 would mean either rewriting that history or
+  both matter for the model design and are better absorbed before the domain
+  models and their migrations exist.
+- **This was the cheapest moment to change.** The migration history did not
+  exist yet. Upgrading after it does would mean either rewriting that history or
   carrying a squashed initial migration forever.
 
 ## Consequences
@@ -67,15 +65,15 @@ change was deliberate.
   added only in 5.2.8. Moving the interpreter is a separate change requiring a
   CI matrix entry and a Docker base-image bump; see "Not decided here".
 - `redis-py` stays at 5.x and Celery stays at 5.4. Neither is affected by the
-  Django upgrade, and both are constrained by the interim Celery decision
-  (ADR-007).
-- Phase 1 now writes its models and migrations against a supported framework.
+  Django upgrade, and Celery is constrained by the interim decision
+  ([ADR-007](ADR-007-celery-as-interim-task-infrastructure.md)).
+- The domain models and migrations are written against a supported framework.
 
 ## Alternatives Considered
 
 - **Stay on Django 5.1.** Rejected. It would ship an engine that claims
-  correctness guarantees while running an unsupported framework, and every phase
-  from 1 to 11 would be built on it.
+  correctness guarantees while running an unsupported framework, with every
+  later layer built on top of it.
 - **Move to Django 6.0 or 6.1.** Rejected. Neither is an LTS; 6.0's extended
   support ends 2027-04 and 6.1's 2027-12, both sooner than 5.2 LTS. Moving to a
   non-LTS now buys a shorter support window and a larger jump.
@@ -84,9 +82,8 @@ change was deliberate.
 
 ## Not decided here
 
-**Python 3.14.** The owner's instruction was to keep 3.13 unless 3.14 is
-supported by Django 5.2 *and every dependency*, verified in CI. What is
-established:
+**Python 3.14.** The bar for moving the interpreter: 3.14 must be supported by
+Django 5.2 *and every dependency*, verified in CI. What is established:
 
 - Django 5.2 supports 3.14 from 5.2.8 onward; this project resolves 5.2.18.
 - The compiled dependencies ship `cp314` wheels: `psycopg-binary` (11),

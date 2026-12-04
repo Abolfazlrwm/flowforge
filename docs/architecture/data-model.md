@@ -152,7 +152,7 @@ impossible.
 
 | Name | Kind | Invariant | Failure prevented |
 | --- | --- | --- | --- |
-| `uniq_task_workflow_key` | Unique | `(workflow, key)` is unique | Two steps with the same name in one workflow, which makes the Phase 2 DAG's edge resolution non-deterministic |
+| `uniq_task_workflow_key` | Unique | `(workflow, key)` is unique | Two steps with the same name in one workflow, which makes the DAG's edge resolution non-deterministic |
 
 ### `WorkflowRun`
 
@@ -204,8 +204,8 @@ column would need `NULLS LAST` handling and could not use a plain B-tree scan.
 
 | Name | Columns | Query served | Exists today? |
 | --- | --- | --- | --- |
-| `idx_wfrun_wf_recent` | `(workflow, created_at DESC)` | `SELECT ... WHERE workflow_id = ? ORDER BY created_at DESC LIMIT 50` — "the last N runs of this workflow" | **Yes.** Phase 3 (REST API run listing) |
-| `idx_wfrun_state_age` | `(state, created_at)` | `SELECT ... WHERE state = 'running' AND created_at < now() - interval '1h'` — stuck-run sweep | **Yes.** Phase 4 (scheduler recovery) |
+| `idx_wfrun_wf_recent` | `(workflow, created_at DESC)` | `SELECT ... WHERE workflow_id = ? ORDER BY created_at DESC LIMIT 50` — "the last N runs of this workflow" | **Yes.** the REST API run listing |
+| `idx_wfrun_state_age` | `(state, created_at)` | `SELECT ... WHERE state = 'running' AND created_at < now() - interval '1h'` — stuck-run sweep | **Yes.** the scheduler's recovery pass |
 
 Column order rationale for `idx_wfrun_wf_recent`: `workflow` is the equality
 predicate and comes first; `created_at DESC` is the ordering and comes second, so
@@ -220,15 +220,15 @@ time window and filter afterwards.
 
 | Name | Columns | Query served | Exists today? |
 | --- | --- | --- | --- |
-| `idx_taskrun_state_age` | `(state, created_at)` | `SELECT ... WHERE state = 'ready' ORDER BY created_at LIMIT 1` — the scheduler's "oldest READY task first" claim | **Yes.** Phase 4 |
-| `idx_taskrun_run_state` | `(workflow_run, state)` | `SELECT state, count(*) ... WHERE workflow_run_id = ? GROUP BY state` — run progress and terminal-state derivation | **Yes.** Phase 3/4 |
-| `idx_taskrun_lease_expiry` | `(lease_expires_at)` **partial**, `WHERE state = 'running'` | `SELECT ... WHERE lease_expires_at < now()` — the lease reaper | **Yes.** Phase 4 |
+| `idx_taskrun_state_age` | `(state, created_at)` | `SELECT ... WHERE state = 'ready' ORDER BY created_at LIMIT 1` — the scheduler's "oldest READY task first" claim | **Yes.** the scheduler |
+| `idx_taskrun_run_state` | `(workflow_run, state)` | `SELECT state, count(*) ... WHERE workflow_run_id = ? GROUP BY state` — run progress and terminal-state derivation | **Yes.** the API and the scheduler |
+| `idx_taskrun_lease_expiry` | `(lease_expires_at)` **partial**, `WHERE state = 'running'` | `SELECT ... WHERE lease_expires_at < now()` — the lease reaper | **Yes.** the scheduler |
 
 `idx_taskrun_state_age` is the index the whole scheduler design depends on. The
 claim loop is "find the oldest eligible task and take it", and this index makes
 that a bounded index scan rather than a sequential scan with a sort. Note that
 `claim_task_run()` in `core/repositories/transitions.py` currently claims by
-primary key — the *selection* query is what Phase 4 adds. The index is provisioned
+primary key — the *selection* query is what the scheduler adds. The index is provisioned
 for it.
 
 `idx_taskrun_lease_expiry` is **partial on `state = 'running'`** deliberately.
@@ -245,7 +245,7 @@ local test suite exercises this index rather than silently ignoring it.
 
 | Name | Columns | Query served | Exists today? |
 | --- | --- | --- | --- |
-| `idx_outbox_pending` | `(created_at)` **partial**, `WHERE published_at IS NULL` | `SELECT ... WHERE published_at IS NULL ORDER BY created_at LIMIT n FOR UPDATE SKIP LOCKED` — the publisher drain | **Yes.** Phase 4 |
+| `idx_outbox_pending` | `(created_at)` **partial**, `WHERE published_at IS NULL` | `SELECT ... WHERE published_at IS NULL ORDER BY created_at LIMIT n FOR UPDATE SKIP LOCKED` — the publisher drain | **Yes.** the publisher |
 
 Like the lease index, this one is **partial on `published_at IS NULL`**. Delivered
 rows accumulate forever, so a full index would grow without bound for a query that
@@ -256,7 +256,7 @@ the backlog, not to the history.
 
 | Name | Columns | Query served | Exists today? |
 | --- | --- | --- | --- |
-| `idx_event_taskrun_created` | `(task_run, created_at)` | `SELECT ... WHERE task_run_id = ? ORDER BY created_at` — a run's event log (`GET /api/v1/runs/<id>/events/`) | **Yes.** Phase 7 |
+| `idx_event_taskrun_created` | `(task_run, created_at)` | `SELECT ... WHERE task_run_id = ? ORDER BY created_at` — a run's event log (`GET /api/v1/runs/<id>/events/`) | **Yes.** the run-events endpoint |
 
 `TaskRunEvent` is append-only: it is written beside every transition in
 `core/repositories/transitions.py` and never updated or deleted. The composite
@@ -283,7 +283,8 @@ it is the only thing serving `WHERE task_id = ?`.
 `db_index=False` on the FK, which is a one-line change but also a migration, and
 the benefit is unmeasurable without real data volume. They are cheap on tables
 this size. This is a deliberate deferral, not an oversight, and it is recorded
-here so it is not rediscovered as a surprise. Re-evaluate in Phase 11 with
+here so it is not rediscovered as a surprise. Re-evaluate during production
+hardening with
 `pg_stat_user_indexes.idx_scan` on a table of realistic size: an index showing
 zero scans across a full workload is the evidence needed to drop it.
 

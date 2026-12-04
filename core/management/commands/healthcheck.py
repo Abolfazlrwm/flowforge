@@ -23,7 +23,8 @@ class Command(BaseCommand):
     def handle(self, *_args: object, **_options: object) -> None:
         """Check PostgreSQL and RabbitMQ, exiting non-zero if either is down."""
         try:
-            connections["default"].cursor().execute("SELECT 1")
+            with connections["default"].cursor() as cursor:
+                cursor.execute("SELECT 1")
         except Exception as exc:
             self.stderr.write(f"database unreachable: {exc}")
             raise SystemExit(1) from exc

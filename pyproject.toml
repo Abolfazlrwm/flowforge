@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "flowforge"
-version = "1.0.1"
+version = "1.0.2"
 description = "An open-source distributed workflow orchestration engine powered by Django, PostgreSQL, and RabbitMQ."
 readme = "README.md"
 license = { text = "Apache-2.0" }
@@ -14,7 +14,7 @@ authors = [
 ]
 keywords = ["workflow", "orchestration", "distributed", "dag", "scheduler"]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Developers",
     "License :: OSI Approved :: Apache Software License",
     "Programming Language :: Python :: 3",
@@ -38,13 +38,13 @@ dependencies = [
     "whitenoise>=6.7",
     "django-environ>=0.11",
     "jsonschema>=4.23",
-    # Phase 3 (REST API). Token auth needs no extra package — it is
+    # REST API. Token auth needs no extra package — it is
     # `rest_framework.authtoken`. JWT and the OpenAPI schema do.
     "djangorestframework-simplejwt>=5.3,<6",
     "drf-spectacular>=0.27,<1",
     "pika>=1.3,<2",
     "croniter>=5.0,<8",
-    # Phase 9 (Observability). Prometheus metrics are exposed per process;
+    # Observability. Prometheus metrics are exposed per process;
     # OpenTelemetry carries one trace from the API through the outbox and the
     # broker to the worker.
     "prometheus-client>=0.21,<1",
@@ -86,7 +86,7 @@ dev = [
     "mkdocs-material>=9.5,<10",
     "pymdown-extensions>=10.11",
     "django-filter-stubs>=0.1.0",
-    # Load tests (Phase 9). Locust drives the REST API; the report records the
+    # Load tests. Locust drives the REST API; the report records the
     # machine it ran on, so a laptop number is never presented as production.
     "locust>=2.32,<3",
 ]

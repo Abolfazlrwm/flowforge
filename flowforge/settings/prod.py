@@ -33,6 +33,14 @@ if not ALLOWED_HOSTS:
         "DJANGO_ALLOWED_HOSTS must be set in production (comma-separated list)."
     )
 
+# --- Broker ---------------------------------------------------------------
+# Base settings fall back to the localhost guest account, which only makes
+# sense on a developer machine. Production has to name its broker explicitly.
+RABBITMQ_URL = env("RABBITMQ_URL", default="")
+if not RABBITMQ_URL:
+    raise ImproperlyConfigured("RABBITMQ_URL must be set in production (amqp:// or amqps://).")
+HEALTH_CHECK_BROKER_URL = RABBITMQ_URL
+
 # --- Transport security --------------------------------------------------
 SECURE_SSL_REDIRECT = env.bool("DJANGO_SECURE_SSL_REDIRECT", default=True)
 SECURE_HSTS_SECONDS = env.int("DJANGO_SECURE_HSTS_SECONDS", default=31536000)

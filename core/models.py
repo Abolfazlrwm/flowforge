@@ -301,7 +301,7 @@ class Task(models.Model):
     """One step in a workflow definition.
 
     ``key`` is unique per workflow so that a run can refer to a step by name and
-    resolve it deterministically, which is what the Phase 2 DAG needs.
+    resolve it deterministically, which is what the DAG needs.
 
     ``task_type``, ``depends_on`` and ``config`` live here rather than in a JSON
     blob on ``Workflow`` so that the rows are a faithful, queryable record of the
@@ -378,7 +378,7 @@ class WorkflowRun(models.Model):
         on_delete=models.SET_NULL,
         related_name="workflow_runs",
     )
-    # Observability (Phase 9). `correlation_id` ties the API request, the
+    # Observability. `correlation_id` ties the API request, the
     # scheduler's dispatch and the worker's execution together in the logs;
     # `traceparent` carries the W3C trace context across the outbox boundary,
     # where there is no live span to inherit from.
@@ -459,7 +459,7 @@ class TaskRun(models.Model):
     scheduled_at = models.DateTimeField(null=True, blank=True)
     # The durable return value of the handler, persisted on success. Retries reuse
     # the row, so the latest attempt's result overwrites the previous; a failed
-    # attempt leaves it null. Phase 6 adds this.
+    # attempt leaves it null; the retry lifecycle fills it.
     result = models.JSONField(null=True, blank=True)
     # An optional key that makes a handler idempotent: two runs with the same key
     # (e.g. from two triggers of the same logical operation) execute once, and the
@@ -654,7 +654,7 @@ class OutboxMessage(models.Model):
         WorkflowRun, on_delete=models.PROTECT, related_name="outbox_messages"
     )
     # The AMQP exchange and routing key the publisher should use. Constant for now;
-    # Phase 5 may route by ``task_type`` without changing this table.
+    # The worker may route by ``task_type`` without changing this table.
     exchange = models.CharField(max_length=200, default="flowforge.direct")
     routing_key = models.CharField(max_length=200, default="task.dispatch")
     # The message body. Carries the dispatch id, the task identity and a snapshot of

@@ -49,10 +49,8 @@ jobs:
         run: uv run pip-audit
 
   docs:
-    # The documentation site was never built before Phase 3: mkdocs was not in
-    # the dependency set, no job ran it, and the nav referenced a `docs/index.md`
-    # that did not exist. `--strict` turns a broken internal link, a nav entry
-    # with no target, and an unparseable page into a build failure.
+    # The docs are built with `--strict`, which turns a broken internal link, a
+    # nav entry with no target, and an unparseable page into a build failure.
     #
     # What this does NOT catch: a Mermaid diagram whose syntax is wrong. The
     # extension loading is all the build can prove, and that gap is recorded as
@@ -181,16 +179,12 @@ jobs:
           REQUIRE_RABBITMQ: "1"
 
       - name: Upload coverage
-        # Codecov rejects tokenless uploads ("Token required - not valid
-        # tokenless upload") and the action still reports success, so this step
-        # was a green box over a failure from Phase 0 until 2026-10-19.
-        #
-        # It is now skipped when no token is configured, so "skipped" is an
-        # honest signal. When a token IS present, fail_ci_if_error is true so a
-        # broken upload turns the job red instead of passing quietly.
-        #
-        # The 80% gate is enforced by pytest-cov regardless; Codecov only adds
-        # PR annotations and a badge.
+        # Skipped when no token is configured: Codecov rejects tokenless
+        # uploads ("Token required - not valid tokenless upload") and the
+        # action would still report success, so "skipped" is the honest signal.
+        # With a token, fail_ci_if_error turns a broken upload red. The 80%
+        # gate is enforced by pytest-cov regardless; Codecov only adds PR
+        # annotations and a badge.
         if: env.CODECOV_TOKEN != ''
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5  # v7.1.1
         with:
@@ -666,9 +660,9 @@ jobs:
           exit 1
 
       # --- Observability profile ---------------------------------------------
-      # Phase 9's acceptance requires the profile to actually run, not merely to
-      # parse. These steps bring it up against the live stack the steps above
-      # used, so the assertions are about a system that has real runs in it.
+      # The profile is exercised, not merely parsed: these steps bring it up
+      # against the live stack the steps above used, so the assertions are
+      # about a system that has real runs in it.
 
       # Every process exposes its own registry. The web process serves the same
       # registry over HTTP; the other three run their own metrics server.
@@ -757,11 +751,10 @@ jobs:
             || { echo "the collector did not accept an OTLP/HTTP export"; exit 1; }
 
       # --- Backup / restore drill --------------------------------------------
-      # Phase 11, task #4: a real restore drill with evidence — not a documented
-      # hope. Dump the live database, wipe it, restore it, prove every row came
-      # back, and prove a workflow still executes end to end against the restored
-      # data. The application stack keeps running; only its database is destroyed
-      # and rebuilt underneath it.
+      # Dump the live database, wipe it, restore it, prove every row came back,
+      # and prove a workflow still executes end to end against the restored
+      # data. The application stack keeps running; only its database is
+      # destroyed and rebuilt underneath it.
       - name: Backup and restore drill (PostgreSQL + RabbitMQ definitions)
         run: |
           set -euo pipefail
@@ -874,10 +867,9 @@ jobs:
         run: docker compose down -v
 
   loadtest:
-    # Phase 9's acceptance requires a REAL measured benchmark, and it explicitly
-    # forbids inventing numbers. The numbers therefore come from here: a real
-    # compose stack, a real broker, a real PostgreSQL, and the same Locust file
-    # the documentation tells an operator to run.
+    # The benchmark numbers published in docs/development/BENCHMARKS.md come
+    # from here: a real compose stack, a real broker, a real PostgreSQL, and
+    # the same Locust file the documentation tells an operator to run.
     #
     # What these numbers are NOT: a production benchmark. The runner is a shared
     # 4-vCPU VM with a noisy neighbour and a containerised database on the same
@@ -1003,9 +995,9 @@ jobs:
         run: docker compose down -v
 
   secrets:
-    # Phase 11 requires a secret scan over the full history, not just the
-    # working tree — a credential deleted in a later commit is still in the
-    # object database and still has to be rotated. gitleaks walks every commit
+    # A secret scan over the full history, not just the working tree — a
+    # credential deleted in a later commit is still in the object database and
+    # still has to be rotated. gitleaks walks every commit
     # reachable from HEAD.
     #
     # The scan is fast and needs no build, so it runs in its own job and in
@@ -1017,8 +1009,7 @@ jobs:
     # proprietary EULA that requires a paid license key for repositories owned
     # by a GitHub Organization and forbids redistribution as part of a product;
     # the binary is MIT. Same scanner, same config, same rules, same version, no
-    # license dependency. This was found while adding the scan and is the reason
-    # the action is not used here.
+    # license dependency.
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -1207,9 +1198,8 @@ jobs:
           # split "the image CI builds" from "the image the chart pulls".
           #
           # This assertion runs on every pull request, which is the point: the
-          # push below only runs on main, so without it the tag format would be
-          # exercised for the first time on main — which is exactly how the
-          # uppercase-owner bug reached the default branch.
+          # push below only runs on main, so the tag format is exercised there
+          # first.
           chart_repo=$(awk '/^[[:space:]]*repository:/ {print $2; exit}' \
             deployment/kubernetes/helm/flowforge/values.yaml)
           if [ "${chart_repo}" != "${name}" ]; then
