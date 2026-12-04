@@ -140,10 +140,10 @@ kubectl -n "$NAMESPACE" rollout status deploy/redis --timeout=180s
 
 echo "==> creating flowforge secret"
 kubectl -n "$NAMESPACE" create secret generic flowforge-secret \
-  --from-literal=django-secret-key="$(openssl rand -hex 32)" \
-  --from-literal=database-url="postgres://postgres:${PG_PASSWORD}@postgres:5432/flowforge" \
-  --from-literal=rabbitmq-url="amqp://flowforge:${RABBIT_PASSWORD}@rabbitmq:5672/" \
-  --from-literal=redis-url="redis://redis:6379/0" \
+  --from-literal=DJANGO_SECRET_KEY="$(openssl rand -hex 32)" \
+  --from-literal=DATABASE_URL="postgres://postgres:${PG_PASSWORD}@postgres:5432/flowforge" \
+  --from-literal=RABBITMQ_URL="amqp://flowforge:${RABBIT_PASSWORD}@rabbitmq:5672/" \
+  --from-literal=REDIS_URL="redis://redis:6379/0" \
   --dry-run=client -o yaml | kubectl apply -f -
 
 echo "==> installing flowforge chart"

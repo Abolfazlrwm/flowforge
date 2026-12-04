@@ -35,10 +35,10 @@ those three survive a failure. Then provide credentials via a Secret:
 
 ```bash
 kubectl create secret generic flowforge-secret -n flowforge \
-  --from-literal=django-secret-key="$(openssl rand -hex 32)" \
-  --from-literal=database-url="postgres://flowforge:PASSWORD@postgres:5432/flowforge" \
-  --from-literal=rabbitmq-url="amqp://flowforge:PASSWORD@rabbitmq:5672/" \
-  --from-literal=redis-url="redis://redis:6379/0"
+  --from-literal=DJANGO_SECRET_KEY="$(openssl rand -hex 32)" \
+  --from-literal=DATABASE_URL="postgres://flowforge:PASSWORD@postgres:5432/flowforge" \
+  --from-literal=RABBITMQ_URL="amqp://flowforge:PASSWORD@rabbitmq:5672/" \
+  --from-literal=REDIS_URL="redis://redis:6379/0"
 ```
 
 ## Install with Helm
