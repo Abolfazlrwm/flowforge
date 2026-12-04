@@ -7,6 +7,59 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-04
+
+**Correctness fixes and a documentation rework.** Three small but real bugs are
+fixed; the development documentation was restructured around pages that describe
+the project rather than its history.
+
+### Fixed
+
+- **Requeueing a `DEAD` task could resurrect a finished run.** `requeue_dead_task_run`
+  reverted the parent `WorkflowRun` to `PENDING` unconditionally, so a run that
+  had already been `CANCELLED` (or had otherwise finished) came back to life with
+  a cleared `started_at`. The parent is now reverted only when it is `FAILED`,
+  matching `requeue_failed_task_run`.
+- **A failed broker connect could leak the underlying connection.** The RabbitMQ
+  publisher assigned the connection to its field before the channel setup; if
+  `confirm_delivery()` or `exchange_declare()` raised, the next connect attempt
+  dropped the old `BlockingConnection` unclosed. The connection is now closed on
+  the failure path and only stored once the channel is usable.
+- **A publish blocked by broker flow control could stall the publisher
+  indefinitely.** `blocked_connection_timeout` and a socket timeout are now set,
+  so a memory/disk alarm on the broker surfaces as a retryable error instead of
+  a hung sweep holding the outbox rows.
+- **The readiness probe leaked a cursor per request.** `/health/ready/` and the
+  `healthcheck` management command now close their database cursors.
+- **`sdk.flowforge_client.__version__` did not match the package version** (the
+  import said `0.11.0`, the distribution said `1.0.0`); both now read `1.0.1`.
+- **`SDK.login()` built a second client** to attach the token; it now
+  re-authenticates the client it already holds.
+- **`scripts/kind-e2e.sh` and `examples/04_cli_walkthrough.sh` called
+  `manage.py e2e_token`, which does not exist.** Both use
+  `python -m tests.e2e.provision e2e` now; the kind script overrides
+  `DJANGO_SETTINGS_MODULE` for the one-off exec, since the pod runs production
+  settings and production correctly refuses to mint fixture credentials.
+
+### Changed
+
+- **Production settings require an explicit `RABBITMQ_URL`.** The base
+  localhost/guest fallback is a developer convenience; under
+  `flowforge.settings.prod` an unset URL now fails at startup with a clear
+  message instead of pointing the publisher at `guest:guest@localhost`.
+- **The OpenAPI version follows the package version.** `SPECTACULAR_SETTINGS`
+  reads the version from `pyproject.toml`, so the committed
+  `docs/api/openapi.yaml` can no longer carry a stale number (it said `0.4.0`
+  through the `v1.0.x` releases).
+- **Documentation restructure.** The development docs lost the phase-by-phase
+  working log: `PROGRESS.md`, `AUDIT_REPORT.md`, `DECISIONS.md`,
+  `NAMING_ANALYSIS.md` and `RELEASE_NOTES_v1.0.0.md` are gone; their durable
+  content lives in [known limitations](docs/architecture/limitations.md), a
+  forward-looking [roadmap](docs/development/ROADMAP.md) and a generalized
+  [release procedure](docs/development/release.md). The ADRs and the README no
+  longer narrate the project plan or cite throwaway CI runs; the architecture
+  docs describe what the system does.
+
 ## [1.0.1] - 2026-10-25
 
 **Packaging re-sync.** Version metadata (`pyproject.toml` + `uv.lock`) raised to 1.0.1 to match the [v1.0.1](https://github.com/Abolfazlrwm/flowforge/releases/tag/v1.0.1) tag. No runtime code changes.
@@ -17,7 +70,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 **First stable release.** The REST API and the public contract now carry the
 SemVer 1.0 stability commitment.
 
-Phase 11 — Production hardening. The operational surface that turns a correct
+Production hardening. The operational surface that turns a correct
 engine into something that can be run: a security review, safe migrations,
 Kubernetes, backups, high availability, an end-to-end suite, and a signed,
 SBOM'd supply chain.
@@ -73,7 +126,7 @@ SBOM'd supply chain.
 
 ## [0.11.0] - 2026-10-23
 
-Phase 10 — SDK, CLI and documentation.
+SDK, CLI and documentation.
 
 ### Added
 
@@ -121,7 +174,7 @@ Phase 10 — SDK, CLI and documentation.
 
 ## [0.10.0] - 2026-10-23
 
-Phase 9 — Observability and Performance.
+Observability and performance.
 
 ### Added
 
@@ -178,7 +231,7 @@ Phase 9 — Observability and Performance.
 
 ## [0.9.1] - 2026-10-23
 
-Phase 8 follow-ups.
+Multi-tenancy follow-ups.
 
 ### Added
 
@@ -203,7 +256,7 @@ Phase 8 follow-ups.
 
 ## [0.9.0] - 2026-10-23
 
-Phase 8 — Security & Multi-Tenancy.
+Security and multi-tenancy.
 
 ### Added
 
@@ -253,7 +306,7 @@ Phase 8 — Security & Multi-Tenancy.
 
 ## [0.8.1] - 2026-10-22
 
-Closes the two Phase 7 end-to-end gaps and makes the event log transactional.
+Closes the two end-to-end gaps in the advanced-workflow release and makes the event log transactional.
 
 ### Added
 
@@ -277,7 +330,7 @@ Closes the two Phase 7 end-to-end gaps and makes the event log transactional.
 
 ## [0.8.0] - 2026-10-22
 
-Phase 7 — Advanced Workflows. Fan-out/fan-in, conditional branching on a sandboxed
+Advanced workflows. Fan-out/fan-in, conditional branching on a sandboxed
 expression language, cron scheduling with no double-fire across instances,
 cooperative cancellation, an append-only event log, manual re-run of a failed task,
 and saga-style compensation.
@@ -350,7 +403,7 @@ with no process restart.
 
 ## [0.7.1] - 2026-10-21
 
-Closes the two gaps Phase 6 left open: the broker connection was single-shot, and
+Closes two gaps in the reliability release: the broker connection was single-shot, and
 the dispatch queue was a classic queue.
 
 ### Added
@@ -410,7 +463,7 @@ the dispatch queue was a classic queue.
 
 ## [0.7.0] - 2026-10-21
 
-Phase 6 — Reliability. `FAILED` stops being a dead end and `DEAD` becomes the
+Reliability. `FAILED` stops being a dead end and `DEAD` becomes the
 terminal state a human must resolve.
 
 ### Added
@@ -482,7 +535,7 @@ terminal state a human must resolve.
 
 ## [0.6.1] - 2026-10-21
 
-Closes the Phase 5 verification gaps the owner flagged before Phase 6.
+Closes two verification gaps in the distributed-workers release.
 
 ### Added
 
@@ -515,7 +568,7 @@ Closes the Phase 5 verification gaps the owner flagged before Phase 6.
 
 ## [0.6.0] - 2026-10-21
 
-Phase 5 (Distributed Workers) is complete. A dispatch is now executed end to end:
+Distributed workers. A dispatch is now executed end to end:
 the worker consumes it, claims the task run with a fencing token, runs a trusted
 handler, writes the durable outcome, and only then acks. The scheduler also
 completes the workflow run when its tasks resolve, so a correct run no longer
@@ -559,7 +612,7 @@ stays `RUNNING` forever.
 
 ## [0.5.1] - 2026-10-21
 
-Closes the Phase 4 gap: the publisher's guarantees are broker semantics, so they
+Closes the gap the scheduler release left open: the publisher's guarantees are broker semantics, so they
 are now verified against a real RabbitMQ in CI rather than against a fake.
 
 ### Added
@@ -589,9 +642,9 @@ are now verified against a real RabbitMQ in CI rather than against a fake.
 
 ## [0.5.0] - 2026-10-21
 
-Phase 4 (Scheduler) is complete. ADR-011 replaces Celery with three explicit
+The scheduler. ADR-011 replaces Celery with three explicit
 processes: a scheduler that decides *which* tasks dispatch, a publisher that
-guarantees messages are never lost, and a worker (Phase 5) that executes. The
+guarantees messages are never lost, and a worker that executes them. The
 transactional outbox and lease reaper are in place, and a triggered run now
 advances on its own instead of sitting in its initial state.
 
@@ -610,7 +663,7 @@ advances on its own instead of sitting in its initial state.
   `FakePublisher`, `publish_once` (drain with `FOR UPDATE SKIP LOCKED`), and the
   `build_publisher` factory.
 - `core/broker_rabbit.py`: `RabbitPublisher` over pika with publisher confirms.
-- `manage.py scheduler` and `manage.py publisher`: the two long-running Phase 4
+- `manage.py scheduler` and `manage.py publisher`: the two long-running scheduler
   processes, each with `--interval` and `--once`.
 - The lease reaper (`reclaim_task_run`, `reap_expired_leases`) and the
   `reap_lease` transition (RUNNING→READY), reachable only through the reaper.
@@ -645,15 +698,13 @@ advances on its own instead of sitting in its initial state.
 
 ## [0.4.0] - 2026-10-20
 
-Phase 3 (REST API) is complete. The domain built in Phases 1 and 2 now has an
+REST API. The domain built so far now has an
 HTTP surface: authenticated, authorised, cursor-paginated, rate-limited, and
 described by an OpenAPI document that is committed and checked for drift.
 
-Verified by
-[CI run 39456088066](https://github.com/Abolfazlrwm/flowforge/actions/runs/39456088066)
-— `lint`, `test` (348 unit tests, 98.30% coverage, 8 PostgreSQL concurrency
-tests), `schema`, `docs` and `docker` all pass, and the Codecov upload
-(`Upload queued for processing complete`) was accepted.
+Verified in CI at release time — `lint`, `test` (348 unit tests, 98.30%
+coverage, 8 PostgreSQL concurrency tests), `schema`, `docs` and `docker` all
+pass.
 
 ### Added
 
@@ -713,17 +764,14 @@ tests), `schema`, `docs` and `docker` all pass, and the Codecov upload
 
 ## [0.3.0] - 2026-10-19
 
-Phase 2 (Workflow Definition Engine) is complete. A definition is now a
+Workflow definition engine. A definition is now a
 versioned value object that validates on the way in and on the way out, and
 publishing it is atomic, idempotent by content, and exclusive by
 `(name, version)` — so a run can be traced back to exactly the definition it
 executed.
 
-Verified by
-[CI run 39252710339](https://github.com/Abolfazlrwm/flowforge/actions/runs/39252710339)
-— `lint`, `test` (270 unit tests, 98.12% coverage, 8 PostgreSQL concurrency
-tests) and `docker` all pass, and the Codecov upload
-(`Upload queued for processing complete`) was accepted.
+Verified in CI at release time — `lint`, `test` (270 unit tests, 98.12%
+coverage, 8 PostgreSQL concurrency tests) and `docker` all pass.
 
 ### Added
 
@@ -796,17 +844,14 @@ tests) and `docker` all pass, and the Codecov upload
 
 ## [0.2.0] - 2026-10-19
 
-Phase 1 (Domain Modeling) is complete. The rules of the engine now live in
+Domain modeling. The rules of the engine now live in
 `core/domain` as plain Python with no framework import, and the database enforces
 the same rules through six `CHECK` constraints. State transitions are single
 conditional `UPDATE`s; a fencing token incremented on claim makes a resurrected
 worker's write match zero rows.
 
-Verified by
-[CI run 39226452632](https://github.com/Abolfazlrwm/flowforge/actions/runs/39226452632)
-— `lint`, `test` (143 unit tests + 5 PostgreSQL concurrency tests) and `docker`
-all pass, and the Codecov upload (`Upload queued for processing complete`) was
-accepted.
+Verified in CI at release time — `lint`, `test` (143 unit tests + 5
+PostgreSQL concurrency tests) and `docker` all pass.
 
 ### Added
 
@@ -863,7 +908,7 @@ accepted.
 
 ### Fixed
 
-- **Codecov upload had been failing silently since Phase 0.** The action
+- **Codecov upload had been failing silently.** The action
   rejected tokenless uploads (`Token required - not valid tokenless upload`)
   while reporting success, so the job looked green with no coverage data
   reaching Codecov. The step now skips when no `CODECOV_TOKEN` is configured and
@@ -877,16 +922,14 @@ accepted.
 - **redis-py stays at 5.x.** Celery 5.4 declares `redis<6.0.0` for its redis
   integration, and Celery is interim (ADR-007).
 - **Celery stays at 5.4.0.** Interim infrastructure; the keep-or-replace
-  decision belongs to Phase 4.
+  decision is deferred to the scheduler release ([ADR-011](docs/adr/ADR-011-custom-scheduler-and-transactional-outbox.md)).
 
 ## [0.1.0] - 2026-10-19
 
-First tagged release. Phase 0 (engineering foundation) is complete: the stack
+First tagged release. The engineering foundation: the stack
 builds, starts and reports healthy in CI.
 
-Verified by
-[CI run 39211983697](https://github.com/Abolfazlrwm/flowforge/actions/runs/39211983697)
-— `lint`, `test` and `docker` all pass.
+Verified in CI at release time — `lint`, `test` and `docker` all pass.
 
 ### Added
 
