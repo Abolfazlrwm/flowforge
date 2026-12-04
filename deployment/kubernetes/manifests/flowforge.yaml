@@ -107,11 +107,14 @@ metadata:
     app.kubernetes.io/version: "1.0.2"
     app.kubernetes.io/managed-by: Helm
 type: Opaque
+# The keys are the literal environment variable names: the deployments pull
+# this Secret in with envFrom/secretRef, which injects each key verbatim.
+# Django reads DJANGO_SECRET_KEY, DATABASE_URL, RABBITMQ_URL and REDIS_URL.
 stringData:
-  django-secret-key: "CHANGE-ME-do-not-use-in-production"
-  database-url: "postgres://flowforge:CHANGE-ME@postgres:5432/flowforge"
-  rabbitmq-url: "amqp://flowforge:CHANGE-ME@rabbitmq:5672/"
-  redis-url: "redis://redis:6379/0"
+  DJANGO_SECRET_KEY: "CHANGE-ME-do-not-use-in-production"
+  DATABASE_URL: "postgres://flowforge:CHANGE-ME@postgres:5432/flowforge"
+  RABBITMQ_URL: "amqp://flowforge:CHANGE-ME@rabbitmq:5672/"
+  REDIS_URL: "redis://redis:6379/0"
 ---
 # Source: flowforge/templates/configmap.yaml
 apiVersion: v1
