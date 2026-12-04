@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.3] - 2026-12-04
+
+**A dependency refresh with no behavior change.** pika moves to 1.5.0, whose
+stricter type stubs surfaced six real typing weaknesses that are now fixed
+explicitly, and the patch-level dependency groups move forward.
+
+### Changed
+
+- **The broker adapts to pika 1.5.0's type stubs** (`core/broker_rabbit.py`,
+  `core/worker/consumer.py`). `basic_publish` under confirm mode returns `None`,
+  so the pre-1.0 `confirmed is False` guard — dead since pika 1.0 raises
+  `NackError` directly — is removed. The JSON body is encoded to `bytes`
+  explicitly, and the stub-widened `delivery_tag` and `message_count` are
+  narrowed with guards that fail loudly on an impossible response. No behavior
+  changes on any path a broker can actually produce.
+
+### Dependencies
+
+- **pika** 1.4.4 → 1.5.0, with the type-stub adaptations above.
+- **python-patch group**: pydantic 2.14.4, opentelemetry-api/sdk/
+  exporter-otlp-proto-http 1.45.3, hypothesis 6.170.27, ruff 0.17.6,
+  mkdocs-material 9.8.2 — all patch releases inside their existing constraints.
+- **GitHub Actions** (SHA-pinned): `setup-uv` v10.4.0,
+  `codeql-action/upload-sarif` v4.39.5, `sbom-action` v0.24.4,
+  `cosign-installer` v4.1.4. Each SHA is re-checked against its release tag by
+  `scripts/verify_action_shas.py` in CI.
+
 ## [1.0.2] - 2026-12-04
 
 **Correctness fixes and a documentation rework.** Three small but real bugs are
