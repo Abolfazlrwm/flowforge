@@ -128,7 +128,9 @@ class FlowForge:
                 message="the token endpoint returned no token",
                 response_body=response.body,
             )
-        return cls(base_url, token=token, **kwargs)
+        # Reuse the client and its transport; only the credential changes.
+        client._http.token = token
+        return client
 
     # -- workflows ----------------------------------------------------------
 
@@ -241,6 +243,8 @@ class FlowForge:
         interval = poll_interval
         run = self.get_run(run_id)
         while not run.is_terminal:
+            # Checked before every poll, not only before the sleep, so the loop
+            # never spends a request it no longer has budget for.
             if time.monotonic() >= deadline:
                 raise TimeoutError(
                     f"run {run_id} did not settle within {timeout}s (last state: {run.state})"
