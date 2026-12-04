@@ -48,18 +48,27 @@ def gh_api(path: str, attempts: int = 4) -> dict:
         # repository's own workflow file, so there is no untrusted input on the
         # command line. The absolute path matters: a bare `gh` would resolve
         # through PATH, which is attacker-controlled on a compromised runner.
-        result = subprocess.run(  # noqa: S603 - fixed argv, no shell
-            [
-                shutil.which("gh") or "gh",
-                "api",
-                path,
-                "-H",
-                "Accept: application/vnd.github+json",
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        try:
+            result = subprocess.run(  # noqa: S603 - fixed argv, no shell
+                [
+                    shutil.which("gh") or "gh",
+                    "api",
+                    path,
+                    "-H",
+                    "Accept: application/vnd.github+json",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+                # A hung `gh` call would block the verification forever; a
+                # timed-out call is retried like any other attempt.
+                timeout=60,
+            )
+        except subprocess.TimeoutExpired:
+            if attempt == attempts:
+                return {}
+            time.sleep(attempt)
+            continue
         try:
             data = json.loads(result.stdout)
         except json.JSONDecodeError:
