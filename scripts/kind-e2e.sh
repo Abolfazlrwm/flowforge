@@ -11,7 +11,7 @@
 #   1. Creates a kind cluster.
 #   2. Deploys PostgreSQL, RabbitMQ and Redis as plain Deployments.
 #   3. Installs the FlowForge Helm chart, pointing at those services.
-#   4. Obtains an e2e token from `manage.py e2e_token`.
+#   4. Obtains an e2e token via tests.e2e.provision (dev settings, inside the pod).
 #   5. Runs examples/01_publish_and_run.py against the deployed API.
 #
 # All credentials are throwaway local values; nothing here is for production.
@@ -163,7 +163,12 @@ sleep 5
 trap "kill $PF 2>/dev/null || true; cleanup" EXIT
 
 echo "==> obtaining e2e token"
-TOKEN="$(kubectl -n "$NAMESPACE" exec deploy/flowforge-web -- python manage.py e2e_token | tail -1)"
+# The image ships no token command; the fixture credentials are minted the same
+# way the compose e2e does it. The web pod runs prod settings, which refuse to
+# provision fixture credentials, so this one-off exec uses the dev settings.
+kubectl -n "$NAMESPACE" exec deploy/flowforge-web -- \
+  env DJANGO_SETTINGS_MODULE=flowforge.settings.dev python -m tests.e2e.provision e2e
+TOKEN="$(kubectl -n "$NAMESPACE" exec deploy/flowforge-web -- cat /tmp/e2e_token | tr -d '\r\n')"
 export FLOWFORGE_URL=http://localhost:8000
 export FLOWFORGE_TOKEN="$TOKEN"
 
