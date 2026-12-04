@@ -249,6 +249,10 @@ class Worker:
         body: bytes,
     ) -> None:
         delivery_tag = method.delivery_tag
+        if delivery_tag is None:  # unreachable from a deliver; the stubs allow it
+            # No tag means there is nothing to ack or nack. Returning leaves the
+            # message unacked, so the broker redelivers it after the channel closes.
+            return
         try:
             payload = json.loads(body)
         except (ValueError, TypeError):
