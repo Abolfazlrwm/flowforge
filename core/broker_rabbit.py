@@ -143,16 +143,16 @@ class RabbitPublisher:
     def publish(self, *, exchange: str, routing_key: str, payload: dict[str, Any]) -> None:
         """Publish ``payload`` and block until the broker confirms receipt.
 
-        Raises on a broker nack or a missing confirmation, which (in
+        Raises on an unroutable message or a broker nack, which (in
         :func:`core.broker.publish_once`) rolls back the outbox transaction so the
         row stays pending and a later sweep redelivers it.
         """
         channel = self._get_channel()
         try:
-            confirmed = channel.basic_publish(
+            channel.basic_publish(
                 exchange=exchange,
                 routing_key=routing_key,
-                body=json.dumps(payload),
+                body=json.dumps(payload).encode("utf-8"),
                 properties=pika.BasicProperties(
                     delivery_mode=2,  # persistent — survive a broker restart
                     content_type="application/json",
@@ -165,8 +165,6 @@ class RabbitPublisher:
             raise PublisherError("message was unroutable (no queue bound to the exchange)") from exc
         except pika.exceptions.NackError as exc:
             raise PublisherError("broker rejected the message") from exc
-        if confirmed is False:
-            raise PublisherError("broker did not confirm message delivery")
 
     def queue_depth(self, queue: str) -> int:
         """Return the queue's message count via a passive declare.
@@ -176,7 +174,11 @@ class RabbitPublisher:
         """
         channel = self._get_channel()
         declared = channel.queue_declare(queue=queue, passive=True)
-        return int(declared.method.message_count)
+        method = declared.method
+        if method is None or method.message_count is None:
+            # unreachable on a BlockingChannel; pika 1.5's stubs widen both fields
+            raise RuntimeError("broker did not report the queue depth")
+        return int(method.message_count)
 
     def close(self) -> None:
         """Close the channel and connection if open."""
