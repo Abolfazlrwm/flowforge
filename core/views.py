@@ -26,7 +26,8 @@ class ReadinessView(View):
 
         # --- PostgreSQL ---
         try:
-            connections["default"].cursor().execute("SELECT 1")
+            with connections["default"].cursor() as cursor:
+                cursor.execute("SELECT 1")
             checks["postgres"] = "ok"
         except Exception:
             checks["postgres"] = "error"
