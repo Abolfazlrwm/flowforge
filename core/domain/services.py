@@ -36,7 +36,7 @@ def initial_task_run_state(*, dependency_count: int) -> TaskRunState:
 
     A task with no dependencies is immediately claimable, so it starts ``READY``
     rather than ``PENDING``. With dependencies it starts ``PENDING`` and is moved
-    to ``READY`` when they complete (Phase 2 resolves the DAG; the rule itself
+    to ``READY`` when they complete (the DAG is resolved here; the rule itself
     does not change).
 
     Raises:

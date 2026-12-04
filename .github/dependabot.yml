@@ -42,7 +42,7 @@ updates:
       # The Docker base image tracks the interpreter the project actually
       # verifies. Django 5.2 supports Python 3.14 only from 5.2.8, and "all
       # dependencies verified on 3.14" has not been established.
-      # Re-evaluate when the CI matrix gains 3.14 — see PROGRESS.md.
+      # Re-evaluate when the CI matrix gains a 3.14 entry.
       - dependency-name: "python"
         update-types:
           - "version-update:semver-minor"

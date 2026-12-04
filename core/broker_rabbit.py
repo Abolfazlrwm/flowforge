@@ -42,6 +42,14 @@ DEFAULT_EXCHANGE = "flowforge.direct"
 #: the error that tells an operator they need it.
 DISPATCH_QUEUE_ARGUMENTS: dict[str, Any] = {"x-queue-type": "quorum"}
 
+#: Upper bound on how long a publish may stay blocked by a broker flow control
+#: (a memory or disk alarm) before pika raises. Without it ``basic_publish``
+#: blocks indefinitely — and because the publisher drains the outbox inside the
+#: sweep transaction, one blocked publish would hold the claimed rows and stall
+#: every sweep behind it. Also used as the socket timeout for connection I/O.
+BLOCKED_CONNECTION_TIMEOUT = 60.0
+SOCKET_TIMEOUT = 30.0
+
 
 class QueueTypeMismatchError(RuntimeError):
     """The dispatch queue exists with a different type than this build declares.
@@ -99,17 +107,30 @@ class RabbitPublisher:
         self._channel: pika.adapters.blocking_connection.BlockingChannel | None = None
 
     def _connect(self) -> pika.adapters.blocking_connection.BlockingChannel:
-        """Open the connection, channel, and declare the durable exchange once."""
+        """Open the connection, channel, and declare the durable exchange once.
+
+        If any step after the connection raises, the half-open connection is
+        closed before re-raising: ``self._connection`` is only assigned once the
+        channel is usable, so a failed connect cannot leave a dead connection
+        behind for the next ``_get_channel`` call to leak.
+        """
         params = pika.URLParameters(self._url)
+        params.blocked_connection_timeout = BLOCKED_CONNECTION_TIMEOUT
+        params.socket_timeout = SOCKET_TIMEOUT
         connection = pika.BlockingConnection(params)
+        try:
+            channel = connection.channel()
+            channel.confirm_delivery()
+            channel.exchange_declare(
+                exchange=DEFAULT_EXCHANGE,
+                exchange_type="direct",
+                durable=True,
+            )
+        except Exception:
+            if connection.is_open:
+                connection.close()
+            raise
         self._connection = connection
-        channel = connection.channel()
-        channel.confirm_delivery()
-        channel.exchange_declare(
-            exchange=DEFAULT_EXCHANGE,
-            exchange_type="direct",
-            durable=True,
-        )
         self._channel = channel
         return channel
 

@@ -2,7 +2,7 @@
 
 The ordering tests assert *equality of whole tuples*, not membership, because
 determinism is the point. A graph that returns the right set in a different
-order is still a bug: the Phase 4 scheduler claims "the oldest ready task first",
+order is still a bug: the scheduler claims "the oldest ready task first",
 and two workers disagreeing about which that is would produce irreproducible
 runs.
 """
@@ -184,7 +184,7 @@ class TestOrdering:
 
 
 class TestReadiness:
-    """The question the Phase 4 scheduler asks every loop."""
+    """The question the scheduler asks every loop."""
 
     def _graph(self) -> DependencyGraph:
         """A three-wave graph with one root and two independent children."""

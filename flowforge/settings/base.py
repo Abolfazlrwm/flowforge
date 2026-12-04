@@ -7,6 +7,8 @@ Environment selection is done via ``DJANGO_SETTINGS_MODULE``:
 - ``flowforge.settings.prod`` — production (secure defaults enforced)
 """
 
+import importlib.metadata
+import tomllib
 from datetime import timedelta
 from pathlib import Path
 
@@ -220,13 +222,31 @@ SIMPLE_JWT = {
     "AUTH_HEADER_TYPES": ("Bearer",),
 }
 
+
+def _project_version() -> str:
+    """The project's own version, read from ``pyproject.toml``.
+
+    The OpenAPI document is committed and CI fails on drift, so the version
+    baked into it has to match the release that ships it. Reading it from
+    ``pyproject.toml`` means a release bump updates the schema with it, instead
+    of leaving a stale version in the committed document.
+    """
+    pyproject = BASE_DIR / "pyproject.toml"
+    if pyproject.exists():
+        with pyproject.open("rb") as fh:
+            return str(tomllib.load(fh)["project"]["version"])
+    # A checkout without its pyproject (never the case in this repository's
+    # CI or image) still resolves, from the installed distribution.
+    return importlib.metadata.version("flowforge")
+
+
 SPECTACULAR_SETTINGS = {
     "TITLE": "FlowForge API",
     "DESCRIPTION": (
         "Workflow orchestration for DAG-shaped jobs.\n\n"
         'Every failure is returned as `{"error": {"code", "message", "details"}}`.'
     ),
-    "VERSION": "0.4.0",
+    "VERSION": _project_version(),
     "SERVE_INCLUDE_SCHEMA": False,
     # The schema is committed and checked in CI, so a drift between code and
     # `docs/api/openapi.yaml` fails the build rather than being discovered by a
@@ -245,8 +265,8 @@ SPECTACULAR_SETTINGS = {
 # Message broker for the publisher (ADR-011)
 # ---------------------------------------------------------------------------
 # The publisher process reads transactional-outbox rows and delivers them here.
-# This is the one broker FlowForge talks to: the worker (Phase 5) consumes from
-# it. `amqp://`/`amqps://` selects the RabbitMQ publisher; tests and local runs
+# This is the one broker FlowForge talks to: the worker consumes from it.
+# `amqp://`/`amqps://` selects the RabbitMQ publisher; tests and local runs
 # can point at a fake in-process publisher via the `fake://` scheme.
 RABBITMQ_URL: str = env("RABBITMQ_URL", default="amqp://guest:guest@localhost:5672/")
 
