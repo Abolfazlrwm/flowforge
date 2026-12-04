@@ -1,7 +1,7 @@
 """Property-based tests for the dependency graph.
 
 The unit tests assert that specific graphs behave. These assert that *every*
-graph does, which is a different claim — the tables in Phase 1 were tested the
+graph does, which is a different claim — the state-machine tables were tested the
 same way for the same reason.
 
 Two strategies are used, and the difference matters:

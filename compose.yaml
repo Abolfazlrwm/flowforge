@@ -9,8 +9,7 @@ name: flowforge
 # as the shipped image.
 #
 # Shared environment. Defined once so the application services cannot drift
-# apart (they previously did: scheduler and worker were missing
-# DJANGO_ALLOWED_HOSTS).
+# apart.
 x-app-environment: &app-environment
   DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-local-dev-secret}
   DJANGO_DEBUG: "True"

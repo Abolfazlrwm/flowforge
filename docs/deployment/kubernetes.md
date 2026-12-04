@@ -78,7 +78,7 @@ kubectl apply -f deployment/kubernetes/manifests/flowforge.yaml
 ```
 
 The committed manifest is the chart's default output, so it pins
-`image: ghcr.io/abolfazlrwm/flowforge:1.0.0` — a tag CI does not publish. Replace
+`image: ghcr.io/abolfazlrwm/flowforge:1.0.2` — a tag CI does not publish. Replace
 the image with a `main-<sha>` tag or a digest before applying (or render the chart
 with `--set image.tag=…`, which is the supported path).
 

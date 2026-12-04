@@ -1,125 +1,49 @@
-# Development Roadmap
+# Roadmap
 
-## Phase 0 — Engineering Foundation (v0.1.0)
+The engine described in [the architecture docs](../architecture/overview.md) is
+built and released — REST API, scheduler, transactional outbox, publisher,
+worker, retries and dead-lettering, multi-tenancy, observability, SDK/CLI, and
+the operational surface (the record lives in the repository CHANGELOG).
+What follows is what could be built next, and what is deliberately *not*
+planned. Anything listed here is unimplemented unless it says otherwise; the
+companion list of [known limitations](../architecture/limitations.md) covers
+what exists but is not proven.
 
-- [x] Repository initialization
-- [x] Django project setup
-- [x] PostgreSQL integration
-- [x] Docker Compose
-- [x] Environment configuration
-- [x] Health checks (liveness + readiness)
-- [x] Ruff, mypy, pytest
-- [x] pre-commit
-- [x] GitHub Actions (lint, test, migration check, Docker build)
-- [x] Dependabot
-- [x] Initial documentation + MkDocs
-- [x] Apache-2.0 license
+## Next up
 
-## Phase 1 — Domain Modeling (v0.2.0)
+- **Cancellation over HTTP.** `request_cancellation` exists in the service
+  layer and the run/task state machines already handle `CANCELLED`; only the
+  endpoint and its tests are missing.
+- **Alerting rules.** The observability profile ships Grafana dashboards and a
+  Prometheus scrape, but no Alertmanager configuration. A starter rule set for
+  the metrics that exist (`flowforge_dead_tasks`, queue depth, lease-reap rate)
+  would make the profile operational out of the box.
+- **Coverage of the `retry` policy surface in the API.** Retry policies are read
+  from a task's `config` today; exposing them as a validated, documented field
+  of the definition schema would make them discoverable rather than folklore.
 
-- [x] Workflow entities
-- [x] Task entities
-- [x] WorkflowRun
-- [x] TaskRun
-- [x] State machines
-- [x] Domain services
-- [x] Persistence models
-- [x] State transition tests
+## Later
 
-## Phase 2 — Workflow Definition Engine (v0.3.0)
+- **PostgreSQL row-level security** as a second tenant boundary under the
+  application-level scoping ([ADR-014](../adr/ADR-014-multi-tenancy-shared-schema.md)).
+  Deferred because the application boundary is tested by a dedicated
+  tenant-isolation suite, and RLS adds an operational class of bugs (role
+  grants, policy drift across migrations) that a shared-schema deployment does
+  not need on day one.
+- **A 3.14 CI matrix entry and base image.** Django 5.2 supports 3.14 from
+  5.2.8; the toolchain is verified on 3.13 and the extra matrix entry is worth
+  adding once it is also what ships in the image.
+- **PyPI publishing** for `flowforge-client` (and the engine package, if there
+  is demand). The packages build and their wheels are checked in CI; publishing
+  is a decision about maintenance responsibility, not a technical gap.
+- **An async SDK client.** Deferred until a measured workload needs it; the
+  interesting latency is the pipeline's, not the HTTP call's.
 
-- [x] JSON workflow definitions
-- [x] Schema validation
-- [x] DAG validation
-- [x] Cycle detection
-- [x] Topological sorting
-- [x] Dependency resolution
-- [x] Definition versioning
+## Not planned
 
-## Phase 3 — REST API (v0.4.0)
-
-- [x] Workflow management endpoints
-- [x] Execution endpoints
-- [x] Authentication
-- [x] Authorization
-- [x] Pagination
-- [x] Error handling
-- [x] OpenAPI documentation
-
-## Phase 4 — Scheduler (v0.5.0)
-
-- [x] Task eligibility logic
-- [x] Scheduler loop
-- [x] Atomic task claiming
-- [x] Transactional outbox
-- [x] RabbitMQ publishing
-- [x] Scheduler recovery (lease reaper)
-- [x] **Decision: replace Celery with a custom scheduler** ([ADR-011](../adr/ADR-011-custom-scheduler-and-transactional-outbox.md))
-
-## Phase 5 — Distributed Workers (v0.6.0)
-
-- [x] Worker process
-- [x] Task consumption
-- [x] Task execution
-- [x] Heartbeats
-- [x] Lease management
-- [x] Fencing tokens
-- [x] Result persistence (task outcome; handler return values are Phase 6)
-- [x] Graceful shutdown
-
-## Phase 6 — Reliability (v0.7.0)
-
-- [ ] Retry policies
-- [ ] Exponential backoff
-- [ ] Idempotency
-- [ ] Lease expiration
-- [ ] Recovery
-- [ ] Dead letter handling
-- [ ] Concurrency tests
-
-## Phase 7 — Advanced Workflows (v0.8.0)
-
-- [ ] Parallel execution
-- [ ] Conditional branching
-- [ ] Scheduling
-- [ ] Cancellation
-- [ ] Execution history
-- [ ] Manual retry
-- [ ] Compensation mechanisms
-
-## Phase 8 — Security and Multi-Tenancy (v0.9.0)
-
-- [ ] Organizations
-- [ ] Memberships
-- [ ] RBAC
-- [ ] Tenant isolation
-- [ ] API keys
-- [ ] Audit logging
-- [ ] Security tests
-
-## Phase 9 — Observability and Performance (v0.10.0)
-
-- [ ] Structured logging
-- [ ] Metrics
-- [ ] Distributed tracing
-- [ ] Dashboards
-- [ ] Load tests
-- [ ] Benchmark reports
-
-## Phase 10 — SDK, CLI and Documentation (v0.11.0)
-
-- [ ] Python SDK
-- [ ] CLI
-- [ ] Examples
-- [ ] Developer documentation
-- [ ] API reference
-
-## Phase 11 — Production Hardening (v1.0.0)
-
-- [ ] Security review
-- [ ] Migration review
-- [ ] Deployment documentation
-- [ ] Backup and recovery
-- [ ] Kubernetes deployment
-- [ ] End-to-end testing
-- [ ] Release preparation
+- **Exactly-once execution.** Not a roadmap item because it is not achievable
+  across a crash; the [failure model](../architecture/failure-model.md) explains
+  what is offered instead.
+- **Running user-supplied Python in workers.** Workers run trusted, registered
+  handlers. A sandboxed execution environment for arbitrary code is a different
+  product with a different threat model.

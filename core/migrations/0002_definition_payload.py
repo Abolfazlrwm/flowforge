@@ -1,10 +1,10 @@
 """Add the definition payload fields to Workflow and Task.
 
-Phase 2 makes a stored definition loadable losslessly, so the rows now carry
+The definition engine makes a stored definition loadable losslessly, so the rows now carry
 `task_type`, `depends_on`, `config` and `description` rather than just `key`.
 
 `task_type` is non-nullable and a one-off default is used to populate any
-existing rows. No interface in v0.2.0 could create a `Task` row (Phase 1 shipped
+existing rows. No interface in v0.2.0 could create a `Task` row (the state-machine release shipped
 the schema with no endpoints), so in practice there is nothing to backfill; the
 default exists so the migration cannot fail on a database where some other path
 inserted rows. A row left with an empty `task_type` is refused by

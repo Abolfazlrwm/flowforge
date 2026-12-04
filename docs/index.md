@@ -7,13 +7,14 @@ FlowForge aims to make the *hard* parts of distributed execution explicit —
 leases, fencing tokens, a transactional outbox and at-least-once delivery —
 instead of hiding them behind a task decorator.
 
-!!! success "Status: v1.0.0 released — all 11 phases implemented"
+!!! success "Status: released"
 
-    Every layer is built and exercised end to end in CI: the REST API and the
-    Python SDK/CLI, the scheduler and its transactional outbox, the publisher,
-    the worker with leases and fencing tokens, retries and dead-lettering,
-    multi-tenancy with RBAC and an append-only audit log, observability, and the
-    operational surface (Kubernetes, backups with a restore drill, HA guidance).
+    The engine is complete as scoped and exercised end to end in CI: the REST
+    API and the Python SDK/CLI, the scheduler and its transactional outbox, the
+    publisher, the worker with leases and fencing tokens, retries and
+    dead-lettering, multi-tenancy with RBAC and an append-only audit log,
+    observability, and the operational surface (Kubernetes, backups with a
+    restore drill, HA guidance).
 
     **What it guarantees.** *At-least-once delivery*: a broker message is only a
     hint, and the row is the decision, so a lost message is recoverable. *Fencing
@@ -27,8 +28,8 @@ instead of hiding them behind a task decorator.
 
     Every failure mode is mapped to a named test in the
     [failure model](architecture/failure-model.md), with the untested ones marked
-    UNVERIFIED; the [known limitations](development/PROGRESS.md#known-limitations)
-    list what is deliberately not proven.
+    UNVERIFIED; the [known limitations](architecture/limitations.md) list what is
+    deliberately not proven.
 
 ## Where to start
 
@@ -38,8 +39,8 @@ instead of hiding them behind a task decorator.
 
     ---
 
-    The data model, the state machines, and the definition engine — each written
-    down before it was built.
+    The data model, the state machines, the definition engine, and the failure
+    model that ties them together.
 
     [:octicons-arrow-right-24: Architecture](architecture/overview.md)
 
@@ -47,18 +48,17 @@ instead of hiding them behind a task decorator.
 
     ---
 
-    Docker Compose, or a local `uv` environment. Both are verified in CI.
+    Docker Compose, or a local `uv` environment. Both are exercised in CI.
 
     [:octicons-arrow-right-24: Setup](development/setup.md)
 
--   **See what is actually done**
+-   **Drive the API**
 
     ---
 
-    Per-phase status, verification links to the CI runs, and an explicit list of
-    known limitations.
+    The endpoint reference, the error envelope, pagination and authentication.
 
-    [:octicons-arrow-right-24: Progress](development/PROGRESS.md)
+    [:octicons-arrow-right-24: API overview](api/overview.md)
 
 -   **Read the decisions**
 
@@ -66,7 +66,7 @@ instead of hiding them behind a task decorator.
 
     Every non-obvious choice, with the alternative that was rejected and why.
 
-    [:octicons-arrow-right-24: Decisions](development/DECISIONS.md)
+    [:octicons-arrow-right-24: ADRs](adr/index.md)
 
 </div>
 
@@ -95,4 +95,6 @@ at-least-once delivery safe and exactly-once delivery unnecessary to promise.
   what to do about it.
 - **Validate on the way in and on the way out.** A definition that becomes
   unrunnable is caught when it is read, not when a scheduler tries to run it.
-- **No claim without evidence.** Every verification section links to a CI run.
+- **State the gap.** What is not verified is written down — see the
+  [failure model](architecture/failure-model.md) and the
+  [known limitations](architecture/limitations.md).

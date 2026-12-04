@@ -63,7 +63,7 @@ class TaskDefinition:
             other tasks' ``depends_on`` and by the scheduler, so it must be
             unique and immutable.
         task_type: Names the handler that will execute this task. The mapping
-            from ``task_type`` to code is a Phase 5 concern; the definition only
+            from ``task_type`` to code is the worker's concern; the definition only
             records the name.
         depends_on: Keys of tasks that must succeed before this one becomes
             eligible. Order is irrelevant — it is a set dependency, so a
@@ -406,7 +406,7 @@ class DependencyGraph:
         a second time, which is exactly the duplicate execution this engine
         exists to prevent.
 
-        This is the question the Phase 4 scheduler asks on every loop.
+        This is the question the scheduler asks on every loop.
         """
         done = set(completed)
         return tuple(

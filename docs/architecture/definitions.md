@@ -57,7 +57,7 @@ would be a `save()` override. Once validation lives behind `save()`, a
 `QuerySet.update()` bypasses it, and the same class of hole that
 `data-model.md` closes with `CHECK` constraints reopens in Python.
 
-The split also buys the property Phase 1 established for the state machines: the
+The split also buys the property the state machines already had: the
 whole rule set is testable without a database. `tests/unit/domain/test_no_framework_imports.py`
 enforces it two ways — an AST scan that names the offending file and line, and a
 subprocess import with `django` made unimportable, so the rule cannot be
@@ -79,7 +79,7 @@ satisfied by a static-analysis blind spot such as a dynamic import.
 or be rejected. It is a cached property, so it is *lazy* — which is why the
 parser, the publisher and the loader each force it explicitly. A graph nothing
 ever builds is a graph nothing ever validates. It answers four questions, all of
-which the Phase 4 scheduler needs:
+which the scheduler needs:
 
 | Question | Method | Used by |
 | --- | --- | --- |
@@ -254,27 +254,27 @@ fingerprint, and idempotent republishing would have started failing on
 definitions that had never changed.
 
 `load_definition` also refuses rows whose `task_type` is blank, naming migration
-`core.0002`. That state is only reachable in a database written before Phase 2,
+`core.0002`. That state is only reachable in a database written before the definition engine landed,
 and guessing a `task_type` would silently resurrect the bug the migration fixed.
 
 ---
 
-## What Phase 2 does not include
+## What the definition engine does not include
 
 Recorded so these are not rediscovered as surprises.
 
 | Deferred to | Why |
 | --- | --- |
-| Phase 3 (API) | An endpoint. This phase produces the domain layer and the repository only; no URL, no serializer, no view. |
-| Phase 4 (scheduler) | Executing the graph. `ready_tasks` is tested here; the loop that calls it is not written. |
-| Phase 5 (handlers) | What `task_type` maps to. The definition only stores the name, and the mapping is deliberately absent. |
-| Phase 4 (ADR) | Whether Celery survives the ADR decision. Phase 2 has no opinion on task dispatch. |
+| REST API | An endpoint. This document describes the domain layer and the repository only; no URL, no serializer, no view. |
+| Scheduler | Executing the graph. `ready_tasks` is tested here; the loop that calls it lives with the scheduler. |
+| Worker handlers | What `task_type` maps to. The definition only stores the name, and the mapping is deliberately absent. |
+| Task dispatch ([ADR-011](../adr/ADR-011-custom-scheduler-and-transactional-outbox.md)) | How work reaches a worker. The definition engine has no opinion on it. |
 | — | `Workflow.description` exists and round-trips, but nothing reads it yet. |
 | — | Definition validation happens per-publish. There is no background re-validation of already-published definitions, and no audit for rows that changed by hand. |
 
 ---
 
-## Compensation (Phase 7)
+## Compensation
 
 A task may declare `compensate_for: "<key>"`, naming the forward task it undoes.
 A compensation task is **not** part of the forward DAG: it is not materialised

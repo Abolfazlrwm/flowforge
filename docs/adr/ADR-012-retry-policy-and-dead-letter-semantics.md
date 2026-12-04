@@ -1,23 +1,23 @@
 # ADR-012: Retry Policy and Dead-Letter Semantics
 
 **Date:** 2026-10-21
-**Status:** Accepted — scope mandated by the owner's Phase 6 directive
-(2026-10-21); implementation choices below are recorded as such, not attributed to
-the owner
-**Related:** Phase 6 — Reliability (v0.7.0); [ADR-011](ADR-011-custom-scheduler-and-transactional-outbox.md)
+**Status:** Accepted
+**Related:** The reliability release (v0.7.0);
+[ADR-011](ADR-011-custom-scheduler-and-transactional-outbox.md)
 (scheduler, outbox, lease reaper)
 
-> **What the owner decided, and what this ADR decided.** The Phase 6 directive
-> specified the *scope*: "retry policy per task (max attempts, exponential backoff
-> with jitter), retrying/failed semantics", "dead-letter queue + DEAD handling with
-> manual requeue". It did not specify attempt numbering, the default budget, whether
-> a dead worker consumes an attempt, or whether `FAILED` remains non-terminal.
-> Those are recorded here as implementation choices with their reasoning, so they
-> can be changed deliberately rather than discovered.
+> **Scope and choices.** The release scope specified the *what*: "retry policy
+> per task (max attempts, exponential backoff with jitter), retrying/failed
+> semantics", "dead-letter queue + DEAD handling with manual requeue". It did
+> not specify attempt numbering, the default budget, whether a dead worker
+> consumes an attempt, or whether `FAILED` remains non-terminal. Those are
+> recorded here as implementation choices with their reasoning, so they can be
+> changed deliberately rather than discovered.
 
 ## Context
 
-Phase 5 left two states that could not answer a simple operational question.
+The worker release left two states that could not answer a simple operational
+question.
 
 `FAILED` was **non-terminal**, but nothing moved a task out of it. The machine
 declared `schedule_retry` (FAILED→RETRYING) and `retry_ready` (RETRYING→READY),
@@ -34,8 +34,8 @@ individually, but nothing bounded the number of generations, so the loop was
 invisible: no error, no alert, just a task that never finishes and a worker that
 keeps dying.
 
-The question Phase 6 has to answer is therefore not "should there be retries" but
-**"what counts as an attempt, and when does retrying stop?"**
+The question the reliability work has to answer is therefore not "should there
+be retries" but **"what counts as an attempt, and when does retrying stop?"**
 
 ## Decision
 
