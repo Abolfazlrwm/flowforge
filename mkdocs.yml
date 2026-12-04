@@ -33,6 +33,7 @@ nav:
       - Execution Model: architecture/execution-model.md
       - Workflow Definitions: architecture/definitions.md
       - Failure Model: architecture/failure-model.md
+      - Known Limitations: architecture/limitations.md
   - API:
       - Overview: api/overview.md
       - Reference: api/reference.md
@@ -44,10 +45,7 @@ nav:
   - Development:
       - Setup: development/setup.md
       - Roadmap: development/ROADMAP.md
-      - Progress: development/PROGRESS.md
-      - Decisions: development/DECISIONS.md
-      - Naming Analysis: development/NAMING_ANALYSIS.md
-      - Audit Report: development/AUDIT_REPORT.md
+      - Release Procedure: development/release.md
       - Load Testing: development/load-testing.md
       - Benchmarks: development/BENCHMARKS.md
   - Deployment:

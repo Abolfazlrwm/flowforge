@@ -195,7 +195,7 @@ VM, dropped network. It moves the row back to `ready`, and the fencing token
 guarantees that if the original worker ever comes back, its write is harmless.
 This is what turns at-least-once delivery into at-most-once *effects*.
 
-> **Scope note:** the reaper is Phase 4 work and now exists.
+> **Scope note:** the reaper is part of the scheduler process.
 > `core/repositories/transitions.py` provides `reclaim_task_run` (the conditional
 > `UPDATE ... WHERE state='running' AND lease_expires_at < now`) and
 > `reap_expired_leases`, and `schedule_once` runs them on every scheduler pass.

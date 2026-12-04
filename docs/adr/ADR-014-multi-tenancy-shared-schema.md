@@ -2,7 +2,7 @@
 
 **Date:** 2026-10-23
 **Status:** Accepted
-**Related:** Phase 8 — Security & Multi-Tenancy (v0.9.0); the tenant-isolation
+**Related:** The security and multi-tenancy release (v0.9.0); the tenant-isolation
 suite (`tests/unit/api/test_tenant_isolation.py`); the STRIDE model
 ([`docs/security/threat-model.md`](../security/threat-model.md)); ADR-011 (the
 outbox and scheduler already write one row per tenant action)
@@ -12,7 +12,7 @@ outbox and scheduler already write one row per tenant action)
 Until v0.8.1 FlowForge had a single implicit tenant: a run was visible to the
 user who started it, and definitions were global. That is not a security model —
 two customers could not share a deployment, and a definition name was global, so
-"etl v1" could only exist once. Phase 8 requires:
+"etl v1" could only exist once. The multi-tenancy scope requires:
 
 - every model and endpoint scoped by organization;
 - roles (owner/admin/member/viewer) with per-organization authority;
@@ -122,7 +122,7 @@ Concretely:
   isolation, and `member.added` / `member.role_changed` / `member.removed` audit
   entries. The repudiation row in the threat model was updated accordingly.
 - **A configurable throttle.** `THROTTLE_AUTH_RATE` / `THROTTLE_TRIGGER_RATE` /
-  `THROTTLE_READ_RATE` landed in Phase 9 with the shipped defaults unchanged and
+  `THROTTLE_READ_RATE` landed with the observability release, the shipped defaults unchanged and
   asserted by a test, so the per-process limitation above can be tuned without
   editing settings.
 

@@ -123,7 +123,7 @@ curl -sX POST https://example.com/api/v1/runs/ \
 
 `202 Accepted`, not `201`: the run is accepted, not finished. Each task run is
 created in its initial state — `ready` when it has no dependencies, `pending`
-otherwise — and nothing claims them yet; that is Phase 4.
+otherwise — and nothing claims them yet; the scheduler does.
 
 The `Idempotency-Key` header is optional. Its absence is not an error; it just
 means a retry creates a second run. When present:
@@ -231,7 +231,7 @@ is what makes the drift check reliable rather than flaky.
 ## Known limitations
 
 - **Nothing schedules a run.** Triggering creates the task runs in their initial
-  states and stops. Claiming and executing them is Phase 4 and Phase 5.
+  states and stops. The scheduler claims them and the worker executes them; see the [execution model](../architecture/execution-model.md).
 - **Throttle counters are per-process** unless the cache is shared. The default
   cache is process-local, so a multi-process deployment needs Redis before the
   rates above are exact cluster-wide.

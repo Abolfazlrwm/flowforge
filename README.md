@@ -3,40 +3,30 @@
 <p align="center"><img src="assets/banner.png" alt="flowforge banner" width="100%"></p>
 
 [![CI](https://github.com/Abolfazlrwm/flowforge/actions/workflows/ci.yml/badge.svg)](https://github.com/Abolfazlrwm/flowforge/actions/workflows/ci.yml)
-[![codecov](https://codecov.io/gh/Abolfazlrwm/flowforge/branch/main/graph/badge.svg)](https://codecov.io/gh/Abolfazlrwm/flowforge)
 [![Release](https://img.shields.io/github/v/release/Abolfazlrwm/flowforge?sort=semver)](https://github.com/Abolfazlrwm/flowforge/releases/latest)
 [![Docs](https://img.shields.io/badge/docs-live-brightgreen)](https://abolfazlrwm.github.io/flowforge/)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
 <p align="center"><img src="assets/architecture.png" alt="flowforge execution architecture" width="88%"></p>
-[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
-
-<p align="center"><img src="assets/demo.gif" alt="demo" width="100%"></p>
-
 
 A distributed workflow orchestration engine for DAG-shaped jobs, built on
-Django, PostgreSQL, RabbitMQ and Redis. FlowForge aims to make the *hard*
-parts of distributed execution explicit — leases, fencing tokens, a
-transactional outbox and at-least-once delivery — instead of hiding them
-behind a task decorator.
+Django, PostgreSQL, RabbitMQ and Redis. FlowForge makes the *hard* parts of
+distributed execution explicit — leases, fencing tokens, a transactional outbox
+and at-least-once delivery — instead of hiding them behind a task decorator.
 
-> **Status: Released — [`v1.0.1`](https://github.com/Abolfazlrwm/flowforge/releases/tag/v1.0.1).**
-> All eleven phases are merged and the full CI matrix is green on the tagged
-> commit ([run 40197352205](https://github.com/Abolfazlrwm/flowforge/actions/runs/40197352205)).
-> [`RELEASE_NOTES_v1.0.0.md`](docs/development/RELEASE_NOTES_v1.0.0.md) describes
-> exactly what ships and what it does not.
-> A workflow can be described, validated, published, and triggered over HTTP; the
-> scheduler promotes dependency-satisfied tasks into a transactional outbox, the
-> publisher delivers them to RabbitMQ with publisher confirms, and a worker claims
-> each task run with a fencing token, runs a trusted handler, and writes the
-> durable outcome before acking. A failed task is retried with exponential backoff
-> and jitter, a task that exhausts its policy becomes `DEAD` and waits for an
-> operator, and `docs/architecture/failure-model.md` maps every failure mode to a
-> test that proves the recovery. On top of that sit multi-tenancy and RBAC, an
-> append-only audit log, observability, a Python SDK and CLI, and the operational
-> surface: Kubernetes, backups with a restore drill in CI, high availability, and
-> a signed, SBOM'd supply chain.
-> The feature table below lists exactly what is implemented and nothing more.
+**Current release: [`v1.0.2`](https://github.com/Abolfazlrwm/flowforge/releases/latest).**
+A workflow is described, validated, published, and triggered over HTTP; the
+scheduler promotes dependency-satisfied tasks into a transactional outbox, the
+publisher delivers them to RabbitMQ with publisher confirms, and a worker claims
+each task run with a fencing token, runs a trusted handler, and writes the
+durable outcome before acking. A failed task is retried with exponential backoff
+and jitter, a task that exhausts its policy becomes `DEAD` and waits for an
+operator, and [the failure model](docs/architecture/failure-model.md) maps every
+failure mode to a test that proves the recovery. On top of that sit
+multi-tenancy and RBAC, an append-only audit log, observability, a Python SDK
+and CLI, and the operational surface: Kubernetes, backups with a restore drill
+in CI, high availability, and a signed, SBOM'd supply chain.
 
 ## Why this exists
 
@@ -45,11 +35,11 @@ invisible. When a worker is killed mid-task, when a broker drops a publish
 confirmation, or when two schedulers race for the same row, a naive
 `delay()`-and-forget design silently double-executes or loses work.
 
-FlowForge is an attempt to build the boring, correct version: state machines
-with explicit transition tables, conditional `UPDATE` transitions, leases with
-fencing tokens so a resurrected worker cannot overwrite newer results, and a
-transactional outbox so a database commit and a broker publish cannot
-disagree. The design is written down before it is built — see
+FlowForge is the boring, correct version: state machines with explicit
+transition tables, conditional `UPDATE` transitions, leases with fencing tokens
+so a resurrected worker cannot overwrite newer results, and a transactional
+outbox so a database commit and a broker publish cannot disagree. The design is
+written down before it is built — see
 [`docs/architecture/`](docs/architecture/) and [`docs/adr/`](docs/adr/).
 
 ## Architecture
@@ -75,20 +65,16 @@ scheduler completes the workflow run when its tasks resolve.
 
 ## Design guarantees and limits
 
-These are the properties the design targets. The status column says which are
-implemented today, so the gap between the goal and the code is explicit rather
-than implied.
-
 | Property | Target | Status |
 |----------|--------|--------|
-| Delivery semantics | **At-least-once**, never exactly-once | Verified end to end against RabbitMQ in CI (Phase 4–5) |
-| Duplicate suppression | Idempotent handlers + lease fencing tokens + outbox `dispatch_id` | Fencing tokens (Phase 1), `dispatch_id` (Phase 4), claim-based dedup (Phase 5) |
-| Publish/commit atomicity | Transactional outbox | Implemented and verified against a real broker in CI (Phase 4) |
-| Concurrent claiming | Conditional `UPDATE … WHERE state = ?` — the database decides the winner | Implemented (Phase 1) |
-| Stale-writer protection | Monotonic fencing token checked on write | Implemented (Phase 1) |
-| Lease recovery | Expired leases routed into the retry lifecycle, token bumped | Implemented (Phase 4; reworked in Phase 6) |
-| Failure visibility | Explicit `DEAD` state + manual requeue | Implemented (Phase 6) |
-| Bounded retries | Per-task policy, exponential backoff with full jitter, attempts counted | Implemented (Phase 6) |
+| Delivery semantics | **At-least-once**, never exactly-once | Verified end to end against RabbitMQ in CI |
+| Duplicate suppression | Idempotent handlers + lease fencing tokens + outbox `dispatch_id` | Implemented |
+| Publish/commit atomicity | Transactional outbox | Implemented and verified against a real broker in CI |
+| Concurrent claiming | Conditional `UPDATE … WHERE state = ?` — the database decides the winner | Implemented |
+| Stale-writer protection | Monotonic fencing token checked on write | Implemented |
+| Lease recovery | Expired leases routed into the retry lifecycle, token bumped | Implemented |
+| Failure visibility | Explicit `DEAD` state + manual requeue | Implemented |
+| Bounded retries | Per-task policy, exponential backoff with full jitter, attempts counted | Implemented |
 
 **Explicit non-goals:** exactly-once execution, arbitrary user-supplied Python
 in workers, and running untrusted code. FlowForge will never claim exactly-once
@@ -113,8 +99,8 @@ curl -s http://localhost:8000/health/ready/   # {"status": "ready", "checks": {.
 The probes only prove the processes are up. Here is a full cycle through the
 REST API — publish a three-task DAG, trigger it, and watch it reach `succeeded`
 — which is what the `docker` CI job runs. The first command is a **dev/test
-fixture** (`e2e_token`) that creates a staff user in the default organization and
-writes its token; in production use your own user and token.
+fixture** (`tests.e2e.provision`) that creates a staff user in the default
+organization and writes its token; in production use your own user and token.
 
 ```bash
 docker compose exec -T web python -m tests.e2e.provision e2e
@@ -139,19 +125,9 @@ for attempt in $(seq 1 120); do
 done
 ```
 
-Real output from the `docker` CI job
-([run 40201842875](https://github.com/Abolfazlrwm/flowforge/actions/runs/40201842875),
-attempt 2; the UUID and attempt count vary per run):
-
-```
-e2e token written to /tmp/e2e_token
-triggered run 208173a0-2383-41fe-a416-717bb20efe3d
-run 208173a0-2383-41fe-a416-717bb20efe3d state=pending (attempt 1)
-run 208173a0-2383-41fe-a416-717bb20efe3d state=pending (attempt 2)
-run 208173a0-2383-41fe-a416-717bb20efe3d state=running (attempt 3)
-...
-run 208173a0-2383-41fe-a416-717bb20efe3d state=succeeded (attempt 18)
-```
+A typical run spends a few polls in `pending` and `running` before it reaches
+`succeeded` — the scheduler works on an interval, so a three-deep DAG is not
+instant. The UUID and the attempt count vary per run.
 
 Or run it locally without Docker. This path assumes PostgreSQL, Redis and
 RabbitMQ are already reachable at the URLs in `.env.example` — it does not start
@@ -171,56 +147,58 @@ uv run python manage.py runserver
 
 | Capability | State |
 |------------|-------|
-| Django 5.2 LTS project with split settings (`base`/`dev`/`test`/`prod`) | Implemented |
-| PostgreSQL, Redis, RabbitMQ configuration via `django-environ` | Implemented |
-| `SECRET_KEY` required whenever `DEBUG` is off | Implemented |
-| Liveness probe `GET /health/live/` | Implemented |
-| Readiness probe `GET /health/ready/` (PostgreSQL, Redis, RabbitMQ) | Implemented |
-| Multi-stage Docker image, non-root user, healthcheck | Implemented |
-| Docker Compose stack (db, redis, rabbitmq, one-shot migrate, web, scheduler, publisher, worker) | Implemented |
-| CI: lint, format, mypy, migration check, tests, compose smoke test | Implemented |
-| Dependency lock file (`uv.lock`) used by CI and the image | Implemented |
-| State machines with validated transition tables, enforced at import time | Implemented (Phase 1) |
-| Atomic conditional-`UPDATE` transitions; a lost race returns `False`, not an error | Implemented (Phase 1) |
-| Leases with fencing tokens, so a resurrected worker's write matches zero rows | Implemented (Phase 1) |
-| UUID primary keys and six `CHECK` constraints mirroring the domain rules | Implemented (Phase 1) |
-| Workflow definitions as validated value objects, with a dependency graph | Implemented (Phase 2) |
-| Duplicate-key, unknown-dependency and cycle rejection (iterative detection) | Implemented (Phase 2) |
-| JSON Schema validation with JSONPath errors; versioned, lossless publishing | Implemented (Phase 2) |
-| REST API with cursor pagination, filtering and a single error envelope | Implemented (Phase 3) |
-| Token and JWT authentication; staff-only publishing; per-owner run reads | Implemented (Phase 3) |
-| Idempotent triggers via `Idempotency-Key`, backed by a unique index | Implemented (Phase 3) |
-| Committed OpenAPI document, with a CI job that fails on drift | Implemented (Phase 3) |
-| Scheduler: promotes dependency-satisfied tasks and starts the run | Implemented (Phase 4) |
-| Transactional outbox: one row per dispatch generation, in the same transaction | Implemented (Phase 4) |
-| Publisher: drains the outbox with `FOR UPDATE SKIP LOCKED` and publisher confirms | Implemented (Phase 4) |
-| Lease reaper: expired leases routed to `retrying` (or `dead`), fencing token bumped | Implemented (Phase 4; reworked in Phase 6) |
-| Worker: manual ack, prefetch, trusted handlers, lease + fencing, heartbeat | Implemented (Phase 5) |
-| Graceful SIGTERM: finish and ack the in-flight message before exiting | Implemented (Phase 5) |
-| Scheduler completes the run when its tasks resolve | Implemented (Phase 5) |
-| Per-task retry policy: exponential backoff with a cap and full jitter | Implemented (Phase 6) |
-| Dead-letter: `DEAD` is terminal; `manage.py requeue_dead` is the way back | Implemented (Phase 6) |
-| Handler results persisted in `TaskRun.result` | Implemented (Phase 6) |
-| Opt-in idempotency keys for handler replay | Implemented (Phase 6) |
-| Failure-injection tests (kill worker/scheduler, lost ack, broker and DB restart) | Implemented (Phase 6) |
-| Branching / fan-in, sandboxed expressions, cron triggers, run cancellation | Implemented (Phase 7) |
-| Transactional event log and manual re-run of a failed task | Implemented (Phase 7) |
-| Saga-style compensation tasks | Implemented (Phase 7) |
-| Per-organization scoping, roles (RBAC), memberships | Implemented (Phase 8) |
-| Hashed, scoped, expiring, rotatable API keys | Implemented (Phase 8) |
-| Append-only audit log protected by a database trigger | Implemented (Phase 8) |
-| Secret redaction and a STRIDE threat model | Implemented (Phase 8) |
-| Structured logging, correlation IDs, Prometheus metrics, OpenTelemetry traces | Implemented (Phase 9) |
-| Grafana dashboards and a Compose observability profile | Implemented (Phase 9) |
-| Measured benchmark (Locust) with a committed report | Implemented (Phase 9) |
-| Python SDK (`flowforge-client`) and a `flowforge` CLI | Implemented (Phase 10) |
-| End-to-end suite (REST, SDK, CLI) against the Compose stack | Implemented (Phase 11) |
-| Kubernetes Helm chart and static manifests, validated in CI | Implemented (Phase 11) |
-| Backup/restore runbook with a CI restore drill | Implemented (Phase 11) |
-| High-availability guidance for PostgreSQL and RabbitMQ | Implemented (Phase 11) |
-| CycloneDX SBOM, keyless cosign signing, digest-pinned base image | Implemented (Phase 11) |
+| Django 5.2 LTS project with split settings (`base`/`dev`/`test`/`prod`) | Done |
+| PostgreSQL, Redis, RabbitMQ configuration via `django-environ` | Done |
+| `SECRET_KEY` required whenever `DEBUG` is off | Done |
+| Liveness probe `GET /health/live/` | Done |
+| Readiness probe `GET /health/ready/` (PostgreSQL, Redis, RabbitMQ) | Done |
+| Multi-stage Docker image, non-root user, healthcheck | Done |
+| Docker Compose stack (db, redis, rabbitmq, one-shot migrate, web, scheduler, publisher, worker) | Done |
+| CI: lint, format, mypy, migration check, tests, compose smoke test | Done |
+| Dependency lock file (`uv.lock`) used by CI and the image | Done |
+| State machines with validated transition tables, enforced at import time | Done |
+| Atomic conditional-`UPDATE` transitions; a lost race returns `False`, not an error | Done |
+| Leases with fencing tokens, so a resurrected worker's write matches zero rows | Done |
+| UUID primary keys and six `CHECK` constraints mirroring the domain rules | Done |
+| Workflow definitions as validated value objects, with a dependency graph | Done |
+| Duplicate-key, unknown-dependency and cycle rejection (iterative detection) | Done |
+| JSON Schema validation with JSONPath errors; versioned, lossless publishing | Done |
+| REST API with cursor pagination, filtering and a single error envelope | Done |
+| Token and JWT authentication; staff-only publishing; per-owner run reads | Done |
+| Idempotent triggers via `Idempotency-Key`, backed by a unique index | Done |
+| Committed OpenAPI document, with a CI job that fails on drift | Done |
+| Scheduler: promotes dependency-satisfied tasks and starts the run | Done |
+| Transactional outbox: one row per dispatch generation, in the same transaction | Done |
+| Publisher: drains the outbox with `FOR UPDATE SKIP LOCKED` and publisher confirms | Done |
+| Lease reaper: expired leases routed to `retrying` (or `dead`), fencing token bumped | Done |
+| Worker: manual ack, prefetch, trusted handlers, lease + fencing, heartbeat | Done |
+| Graceful SIGTERM: finish and ack the in-flight message before exiting | Done |
+| Scheduler completes the run when its tasks resolve | Done |
+| Per-task retry policy: exponential backoff with a cap and full jitter | Done |
+| Dead-letter: `DEAD` is terminal; `manage.py requeue_dead` is the way back | Done |
+| Handler results persisted in `TaskRun.result` | Done |
+| Opt-in idempotency keys for handler replay | Done |
+| Failure-injection tests (kill worker/scheduler, lost ack, broker and DB restart) | Done |
+| Branching / fan-in, sandboxed expressions, cron triggers, run cancellation | Done |
+| Transactional event log and manual re-run of a failed task | Done |
+| Saga-style compensation tasks | Done |
+| Per-organization scoping, roles (RBAC), memberships | Done |
+| Hashed, scoped, expiring, rotatable API keys | Done |
+| Append-only audit log protected by a database trigger | Done |
+| Secret redaction and a STRIDE threat model | Done |
+| Structured logging, correlation IDs, Prometheus metrics, OpenTelemetry traces | Done |
+| Grafana dashboards and a Compose observability profile | Done |
+| Measured benchmark (Locust) with a committed report | Done |
+| Python SDK (`flowforge-client`) and a `flowforge` CLI | Done |
+| End-to-end suite (REST, SDK, CLI) against the Compose stack | Done |
+| Kubernetes Helm chart and static manifests, validated in CI | Done |
+| Backup/restore runbook with a CI restore drill | Done |
+| High-availability guidance for PostgreSQL and RabbitMQ | Done |
+| CycloneDX SBOM, keyless cosign signing, digest-pinned base image | Done |
 
-Full plan: [`docs/development/ROADMAP.md`](docs/development/ROADMAP.md).
+What is *not* implemented is on the roadmap: [ROADMAP.md](docs/development/ROADMAP.md)
+for the planned work, [limitations.md](docs/architecture/limitations.md) for
+what exists but is not proven.
 
 ## Deploying
 
@@ -246,7 +224,7 @@ Full plan: [`docs/development/ROADMAP.md`](docs/development/ROADMAP.md).
 
 ## Known limitations
 
-Verified gaps, not guesses — each links to where the detail lives.
+A few of the ones worth knowing before you deploy:
 
 - **Clock skew is unverified.** Lease expiry and retry backoff assume a roughly
   synchronised clock; skew between hosts is not tested
@@ -269,8 +247,7 @@ Verified gaps, not guesses — each links to where the detail lives.
   `helm lint` and `kubeconform -strict` run on every push; the kind end-to-end
   smoke test is manual-dispatch ([Kubernetes](docs/deployment/kubernetes.md)).
 
-The numbered, full list is in
-[`PROGRESS.md` → Known limitations](docs/development/PROGRESS.md#known-limitations).
+The full list lives in [limitations.md](docs/architecture/limitations.md).
 
 ## Development
 
@@ -293,33 +270,32 @@ uv run pytest tests/unit -v --cov
 ## Documentation
 
 - [Architecture overview](docs/architecture/overview.md)
-- [Data model](docs/architecture/data-model.md) · [Execution model](docs/architecture/execution-model.md) · [Workflow definitions](docs/architecture/definitions.md) · [Failure model](docs/architecture/failure-model.md)
+- [Data model](docs/architecture/data-model.md) · [Execution model](docs/architecture/execution-model.md) · [Workflow definitions](docs/architecture/definitions.md) · [Failure model](docs/architecture/failure-model.md) · [Known limitations](docs/architecture/limitations.md)
 - [Threat model (STRIDE)](docs/security/threat-model.md)
 - Deployment: [Docker](docs/deployment/docker.md) · [Kubernetes](docs/deployment/kubernetes.md) · [High availability](docs/deployment/ha.md) · [Backup and restore](docs/deployment/backup-restore.md) · [Migrations](docs/deployment/migrations.md) · [Observability](docs/deployment/observability.md)
 - [Benchmarks](docs/development/BENCHMARKS.md)
 - [Development setup](docs/development/setup.md)
-- [Roadmap](docs/development/ROADMAP.md) · [Progress](docs/development/PROGRESS.md)
-- [Architecture decisions](docs/adr/) · [Decisions index](docs/development/DECISIONS.md)
-- [Audit report](docs/development/AUDIT_REPORT.md) · [Naming analysis](docs/development/NAMING_ANALYSIS.md)
+- [Roadmap](docs/development/ROADMAP.md) · [Release procedure](docs/development/release.md)
+- [Architecture decisions](docs/adr/)
 
 The rendered documentation site is published from `main` at
 <https://abolfazlrwm.github.io/flowforge/>.
 
 ## Benchmarks
 
-Measured, not asserted. A four-task diamond (`seed` → `left`/`right` → `combine`),
-10 Locust users for 60 s, against the full Compose stack — PostgreSQL, RabbitMQ
-and all four processes — on **one 4-vCPU GitHub Actions runner** (`AMD EPYC 9V74`,
-15 GiB) with the Django **development** server, not gunicorn:
+A four-task diamond (`seed` → `left`/`right` → `combine`), 10 Locust users for
+60 s, against the full Compose stack — PostgreSQL, RabbitMQ and all four
+processes — on **one 4-vCPU GitHub Actions runner** (`AMD EPYC 9V74`, 15 GiB)
+with the Django **development** server, not gunicorn:
 
 | `SCHEDULER_INTERVAL` | Runs/s | Run end-to-end (median) | Failures |
 |---|---|---|---|
 | 5 s (shipped default) | 0.36 | 20 000 ms | 0 |
 | 0.25 s | 2.54 | 3 500 ms | 0 |
 
-**Read the caveat, not just the numbers.** The load generator, database, broker
-and workers share one virtual machine, and `runserver` is single-threaded, so
-these are a *floor* for separated hardware and a *pessimistic* latency, not a
+Read the caveat, not just the numbers: the load generator, database, broker and
+workers share one virtual machine, and `runserver` is single-threaded, so these
+are a *floor* for separated hardware and a *pessimistic* latency, not a
 production target. The 20 s figure is arithmetic, not engine overhead: a run
 cannot finish faster than `dependency_depth × scheduler_interval`, and four
 passes at 5 s is 20 s — which is why the 0.25 s row exists.
@@ -334,14 +310,12 @@ benchmark runs in CI as the `loadtest` job.
 **`flowforge-client` is not published to PyPI**, and neither is the engine.
 Nothing is published under this project's name on PyPI or npm; install the client
 from this repository instead (`pip install ./sdk`, or `uv pip install ./sdk`).
-Publishing is a separate decision and has not been made.
 
-**The name is not clear.** `flow-forge` on PyPI belongs to an unrelated project,
-`flowforge` on npm is held by another account (a 2021 publish was withdrawn
-within a minute), a commercial product uses the name, and a prior funded company
-has since rebranded to FlowFuse. The owner kept the name with the conflicts
-documented rather than hidden — see
-[`NAMING_ANALYSIS.md`](docs/development/NAMING_ANALYSIS.md).
+**The name is taken in several places.** `flow-forge` on PyPI belongs to an
+unrelated project, `flowforge` on npm is held by another account, a commercial
+product uses the name, and a prior funded company has since rebranded to
+FlowFuse. The registry conflicts and the risk assessment are documented in
+[ADR-009](docs/adr/ADR-009-project-name-evaluation.md).
 
 ## Contributing
 

@@ -42,7 +42,7 @@ TASK_SCHEMA: dict[str, Any] = {
         "task_type": {
             "type": "string",
             "minLength": 1,
-            "description": "Names the handler registered for this task (Phase 5).",
+            "description": "Names the handler registered for this task.",
         },
         "depends_on": {
             "type": "array",

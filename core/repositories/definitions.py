@@ -141,7 +141,7 @@ def load_definition(workflow: Workflow) -> WorkflowDefinition:
     Raises:
         DefinitionError: if the stored rows do not form a valid definition,
             including a row whose `task_type` was never populated (possible only
-            in a database where the Phase 1 schema held `Task` rows created
+            in a database where the original schema held `Task` rows created
             before migration `0002`).
     """
     tasks: list[TaskDefinition] = []

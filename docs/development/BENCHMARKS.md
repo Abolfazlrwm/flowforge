@@ -1,7 +1,7 @@
 # Benchmarks
 
 Every number on this page was measured, and the raw output is committed beside
-it. Nothing here is estimated.
+it.
 
 **Read this first:** these are CI-runner numbers, not production numbers. The
 load generator, the database, the broker and the workers all share one 4-vCPU

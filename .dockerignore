@@ -1,7 +1,6 @@
 .git
 .gitignore
 .venv
-.venv-audit
 .env
 *.sqlite3
 __pycache__/
@@ -17,7 +16,6 @@ coverage.xml
 dist/
 build/
 docs/_build/
-.workbuddy-ai/
 Dockerfile
 compose.yaml
 docker-compose.override.yml

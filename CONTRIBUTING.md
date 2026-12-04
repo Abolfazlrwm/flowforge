@@ -2,10 +2,9 @@
 
 Thank you for your interest in contributing.
 
-This project is built phase by phase against an explicit roadmap
-(`docs/development/ROADMAP.md`). A contribution that argues a planned design is
-wrong is more valuable than one that adds a feature the roadmap has not reached
-yet — but please open an issue before writing a large patch.
+The project follows the roadmap in `docs/development/ROADMAP.md`. A contribution
+that argues a planned design is wrong is more valuable than one that adds a
+feature nobody asked for — but please open an issue before writing a large patch.
 
 ## Getting Started
 
@@ -85,8 +84,8 @@ request what happens when a worker dies between two statements.
 ## Reporting Issues
 
 Use the issue templates. Include steps to reproduce, expected versus actual
-behaviour, and your versions. Check `docs/development/PROGRESS.md` first — the
-behaviour may be a known limitation rather than a defect.
+behaviour, and your versions. Check `docs/architecture/limitations.md` first —
+the behaviour may be a known limitation rather than a defect.
 
 ## Security Issues
 

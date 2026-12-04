@@ -36,22 +36,20 @@ body:
       description: Including "do nothing". Why is this worth the complexity?
 
   - type: dropdown
-    id: phase
+    id: area
     attributes:
-      label: Phase
-      description: Which roadmap phase this belongs to, from `docs/roadmap/`.
+      label: Area
+      description: Which part of the project this belongs to (see the roadmap in `docs/development/ROADMAP.md`).
       options:
-        - Phase 1 — Domain modeling
-        - Phase 2 — State machine
-        - Phase 3 — API surface
-        - Phase 4 — Task infrastructure decision
-        - Phase 5 — Workers and leases
-        - Phase 6 — Transactional outbox
-        - Phase 7 — Scheduling
-        - Phase 8 — Observability
-        - Phase 9 — SDK and CLI
-        - Phase 10 — Deployment
-        - Phase 11 — Hardening and v1.0.0
+        - Engine (scheduler, outbox, publisher, worker)
+        - Workflow definitions and validation
+        - REST API
+        - Reliability (retries, dead-letter, recovery)
+        - Security and multi-tenancy
+        - Observability
+        - SDK and CLI
+        - Deployment (Docker, Kubernetes)
+        - Documentation
         - Not on the roadmap
 
   - type: checkboxes

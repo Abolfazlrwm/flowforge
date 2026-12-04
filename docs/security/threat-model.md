@@ -5,7 +5,7 @@ document: every threat below names the mechanism that mitigates it and the test
 or code that is the evidence. A mitigation with no evidence is marked
 **UNVERIFIED** rather than assumed.
 
-Phase 11 re-reviewed this model against the code that actually ships. Three
+This model was re-reviewed against the code that actually ships at the v1.0.0 release. Three
 claims that were true at v0.9.0 had gone stale and were corrected rather than
 carried forward — they are marked **[corrected]** below, with the commit that
 made them true.

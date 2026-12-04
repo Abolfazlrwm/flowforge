@@ -1,6 +1,6 @@
 """Publisher process: drain the transactional outbox to the broker on an interval.
 
-This is the second of the three Phase 4 processes from ADR-011. The scheduler
+This is the second of the three processes of the ADR-011 design. The scheduler
 wrote outbox rows; this process reads the pending ones (``FOR UPDATE SKIP LOCKED``
 so concurrent publishers divide the queue), delivers each with publisher confirms,
 and only then marks the row delivered. A crash before the confirm leaves the row

@@ -1,25 +1,23 @@
-# ADR-011: Custom Scheduler and Transactional Outbox; Celery Removed in Phase 4
+# ADR-011: Custom Scheduler and Transactional Outbox; Celery Removed
 
 **Date:** 2026-10-20
-**Status:** Accepted — Owner decision, 2026-10-20
+**Status:** Accepted — 2026-10-20
 **Supersedes:** [ADR-007](ADR-007-celery-as-interim-task-infrastructure.md) (interim
-status ends; the decision ADR-007 deferred to Phase 4 is made here)
-**Related:** Phase 4 — Scheduler (v0.5.0)
+status ends; the decision ADR-007 deferred is made here)
+**Related:** The scheduler release (v0.5.0)
 
-> **Owner decision, 2026-10-20.** This ADR was written as *Proposed* and the
-> owner approved it as written, on the first option presented. The consequences
-> section is therefore binding: five dependencies go, the `scheduler` and
-> `worker` compose services are rewired in the same PR as the removal, and
-> nothing executes a task end to end until Phase 5 ships the worker. Recorded so
-> no later reader has to infer whether that gap was deliberate.
+> The consequences section is binding: five dependencies go, the `scheduler`
+> and `worker` compose services are rewired in the same PR as the removal, and
+> nothing executes a task end to end until the worker ships. Recorded so no
+> later reader has to infer whether that gap was deliberate.
 
 ## Context
 
-Phases 0–3 built and verified the correctness machinery. Phase 3 shipped the HTTP
-surface, so a run can be created and read remotely, but nothing claims a task
-run: `trigger` writes every `TaskRun` in its initial state and stops. Phase 4
-closes that gap with a scheduler, and with it comes the decision ADR-007
-deliberately left open.
+The correctness machinery was built and verified first, and the HTTP surface
+shipped, so a run can be created and read remotely — but nothing claims a task
+run: `trigger` writes every `TaskRun` in its initial state and stops. The
+scheduler closes that gap, and with it comes the decision ADR-007 deliberately
+left open.
 
 ADR-007 adopted Celery as *interim* infrastructure, and stated the terms of the
 revisit precisely: whether Celery's abstraction conflicts with lease-based
@@ -36,12 +34,12 @@ What already exists, and therefore constrains the answer:
    without any broker feature.
 2. **`finish_task_run`** requires `fencing_token=<token>`, so a resurrected
    worker's write matches zero rows. Again: PostgreSQL, not the broker.
-3. **`DependencyGraph.ready_tasks(completed)`** — the eligibility question, whose
-   docstring already names Phase 4 as the caller.
+3. **`DependencyGraph.ready_tasks(completed)`** — the eligibility question,
+   written for exactly this caller.
 4. **Lease columns plus a partial index on `lease_expires_at`**, and a CHECK
    constraint making a lease exist exactly while a task is `RUNNING`. The lease
-   reaper's query path was designed in Phase 1.
-5. **Phase 3's service layer** — a view that calls one service and serialises, so
+   reaper's query path was designed with the schema.
+5. **The service layer** — a view that calls one service and serialises, so
    a scheduler that calls one service and publishes is the same shape.
 
 The Celery footprint, if it goes, is five entries: `flowforge/celery.py`, three
@@ -50,7 +48,7 @@ dependency in `pyproject.toml`, and a Dependabot ignore rule.
 
 ## Decision
 
-**Remove Celery in Phase 4 and build a custom scheduler with a transactional
+**Remove Celery and build a custom scheduler with a transactional
 outbox publishing directly to RabbitMQ.**
 
 Three processes, each owning exactly one guarantee:
@@ -59,7 +57,7 @@ Three processes, each owning exactly one guarantee:
 | --- | --- | --- |
 | **Scheduler** | *Which* tasks dispatch | eligibility query → outbox row |
 | **Publisher** | *That* a message is never lost | outbox rows → RabbitMQ, with confirms |
-| **Worker** (Phase 5) | *Who* executes | consumes → `claim_task_run` → execute → `finish_task_run(fencing_token=…)` |
+| **Worker** | *Who* executes | consumes → `claim_task_run` → execute → `finish_task_run(fencing_token=…)` |
 
 The division is the decision's substance, so it is stated plainly: **the worker
 claims, not the scheduler.** The scheduler marks a task run as dispatchable; the
@@ -73,9 +71,8 @@ different failure instead of overlapping the next one:
 - the **fencing token** ensures that even a winner from an earlier generation
   cannot write a result a newer owner has superseded.
 
-**Recovery** (Phase 4's "scheduler recovery" item) is the lease reaper: rows
-where `lease_expires_at` has passed are returned to `READY`, which makes them
-eligible again. It uses the existing partial index. Re-dispatch after a reaper
+**Recovery** is the lease reaper: rows where `lease_expires_at` has passed are
+returned to `READY`, which makes them eligible again. It uses the existing partial index. Re-dispatch after a reaper
 pass must carry the same dispatch identity rather than a new one, so a redelivery
 is recognised instead of looking like a fresh task.
 
@@ -104,19 +101,19 @@ decorator.
 tasks" cannot be expressed as a Celery beat interval without being a custom loop
 in a Celery task's clothing. If the loop is ours, Celery adds nothing there.
 
-**The remaining work Celery would save is Phase 5 work.** The worker process —
-consume, execute a handler, heartbeat, renew the lease, ack or nack — does not
-exist in any design, and writing it is the honest Phase 5 scope. Celery would
-only make a difference if the plan were to *use* Celery's worker instead of
-writing one, which is the alternative addressed below.
+**The work Celery would save is the worker, which has to be written anyway.**
+The worker process — consume, execute a handler, heartbeat, renew the lease,
+ack or nack — does not exist in any design. Celery would only make a
+difference if the plan were to *use* Celery's worker instead of writing one,
+which is the alternative addressed below.
 
-**The interim purpose is served.** Phase 0 needed something wired so Compose, CI
-and the smoke test had something to exercise. All three exist, and none of them
+**The interim purpose is served.** Celery existed so Compose, CI and the smoke
+test had something to exercise. All three exist, and none of them
 require Celery: the health probes, the one-shot `migrate` gate and the compose
 smoke test are independent of the worker implementation. Keeping a broker client
 that is slated for removal would carry an interest payment — five pinned
 packages, an ongoing bump stream, and a config surface a contributor must learn —
-through the phase that decides correctness.
+through the release that decides correctness.
 
 ## Consequences
 
@@ -124,22 +121,21 @@ through the phase that decides correctness.
   the `redis<6` pin that exists only because Celery 5.4 declares it can be
   revisited (it is *not* in this ADR's scope — the cache uses Redis directly).
 - `compose.yaml` replaces `celery -A flowforge beat` and `celery -A flowforge
-  worker` with FlowForge's own `scheduler` (and, from Phase 5, `worker`)
-  processes. The service names stay, so the deployment shape is unchanged.
+  worker` with FlowForge's own `scheduler` (and later `worker`) processes. The
+  service names stay, so the deployment shape is unchanged.
 - `flowforge/celery.py` and the three lines in `flowforge/__init__.py` go. The
   domain import-ban test already lists `celery`, so it stays valid.
 - **The CI compose smoke test must change and must be updated in the same PR.**
   It currently boots the Celery services; after this it boots FlowForge's. A
   smoke test that still probes Celery would pass while testing the thing it was
-  replacing — the exact failure mode that made Codecov silently green for two
-  phases.
-- **Nothing executes a task end-to-end until Phase 5.** This is not a
-  regression: Phase 3 already leaves a triggered run in `pending`. The
+  replacing.
+- **Nothing executes a task end-to-end until the worker ships.** This is not a
+  regression: the API already leaves a triggered run in `pending`. The
   difference is that the gap is now visible in the process list as well as in the
   database.
-- Phase 5 must deliver the worker process, lease renewal, heartbeats and
-  handler dispatch. That scope was always in the roadmap; it is now the only
-  path to execution rather than an alternative to it.
+- The worker process, lease renewal, heartbeats and handler dispatch are the
+  follow-up release's scope; this decision makes it the only path to execution
+  rather than an alternative to it.
 - ADR-007's interim status ends. It is not deleted: it explains why Celery was
   adopted and what it bought, which is the record of a decision that was correct
   at the time.
@@ -166,7 +162,7 @@ this architecture explicitly exists to avoid. A crash between the dispatch updat
 and the publish loses the message silently, and no amount of care in the publish
 call fixes a commit that has already happened.
 
-## What Phase 4 Must Deliver for This Decision to Hold
+## What the Scheduler Work Must Deliver for This Decision to Hold
 
 - Scheduler loop over `ready_tasks`, writing an outbox row in the same
   transaction as the eligibility work.

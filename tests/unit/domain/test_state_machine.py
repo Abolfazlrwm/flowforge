@@ -272,7 +272,7 @@ def test_repr_shows_shape_not_the_whole_table() -> None:
 
 
 class TestStrEnumEqualityTrap:
-    """Documents a trap that cost a bug during Phase 1.
+    """Documents a trap that cost a bug when the state machines were first built.
 
     Both state enums are ``StrEnum``, so two members from *different* enums with
     the same value compare equal and hash identically:

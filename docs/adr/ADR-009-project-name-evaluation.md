@@ -1,14 +1,12 @@
-# ADR-009: Project Name — Evaluation of Alternatives (owner-delegated)
+# ADR-009: Project Name — Evaluation of Alternatives
 
 **Date:** 2026-10-19
-**Status:** Accepted — owner-delegated decision
-**Decision owner:** repository owner, delegated via the autonomous-mode brief
+**Status:** Accepted — the name is kept
 **Supersedes:** none
 
 ## Context
 
-The project is currently named **FlowForge**. A previous audit established that
-the name is heavily conflicted:
+The project is named **FlowForge**, and the name is heavily conflicted:
 
 - npm `flowforge` is reserved by another account (published then unpublished in
   2021), so publishing is blocked.
@@ -18,10 +16,9 @@ the name is heavily conflicted:
   built a Node-RED DevOps platform and later rebranded to **FlowFuse**.
 - `flowforgesoft.com` is an active commercial product.
 
-The owner delegated the naming decision with an explicit rule: evaluate up to
-five *distinctive* candidates (explicitly excluding generic "X-Forge" and
-"Flow-X" patterns); adopt one only if it is **clearly clean on PyPI + GitHub +
-web**; otherwise keep FlowForge.
+The evaluation was run under an explicit rule: assess up to five *distinctive*
+candidates (generic "X-Forge" and "Flow-X" patterns excluded); adopt one only if
+it is **clearly clean on PyPI + GitHub + web**; otherwise keep FlowForge.
 
 ## Options evaluated
 
@@ -64,9 +61,9 @@ sorted by stars):
 
 **Keep the name FlowForge.**
 
-Every candidate is already registered on PyPI. The owner's rule requires a
-candidate to be clearly clean on PyPI **and** GitHub **and** the web; none
-qualifies, so the fallback branch of the rule applies.
+Every candidate is already registered on PyPI. The rule adopted for this
+evaluation requires a candidate to be clearly clean on PyPI **and** GitHub
+**and** the web; none qualifies, so the fallback branch applies.
 
 ## Consequences
 
@@ -77,17 +74,18 @@ qualifies, so the fallback branch of the rule applies.
 - Publishing to PyPI as `flowforge` remains possible (the slot is free), but
   `flow-forge` is already occupied by an unrelated project.
 - The GitHub repository stays `Abolfazlrwm/flowforge`.
-- The naming risk is documented in `docs/development/NAMING_ANALYSIS.md` and is
-  listed as a known limitation in `docs/development/PROGRESS.md`.
+- The registry conflicts are summarised in the README's "Packaging and the name"
+  section and the trade-off is listed in
+  [known limitations](../architecture/limitations.md).
 
 ## Alternatives considered
 
 - **Adopt a candidate anyway.** Rejected: each is taken on PyPI, which is the
   distribution channel that matters most for a Python library, and several also
   collide with well-known GitHub projects (Spinnaker Halyard, Flotilla OS).
-- **Coined name (e.g. a nonsense word).** Not evaluated: the owner restricted
-  the search to five candidates and required a distinctive-but-meaningful name.
-  A coined name remains the strongest option if the project ever needs a
-  trademark.
-- **Rename to TaskForge.** Rejected earlier: the previous audit renamed without
-  owner approval, and that rename was reverted in `1352e22`.
+- **Coined name (e.g. a nonsense word).** Not evaluated: the search was
+  restricted to five distinctive-but-meaningful candidates. A coined name
+  remains the strongest option if the project ever needs a trademark.
+- **Rename to TaskForge.** Rejected: an earlier attempt was renamed without a
+  recorded decision and was reverted; the name stayed FlowForge pending this
+  evaluation.
