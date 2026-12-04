@@ -753,6 +753,25 @@ class TestRetryLifecycle:
         assert run.started_at is None
         assert run.finished_at is None
 
+    def test_requeue_dead_leaves_a_run_that_is_not_failed_alone(self, task_run: TaskRun) -> None:
+        """Re-running one dead task must not resurrect a run that finished."""
+        TaskRun.objects.filter(pk=task_run.id).update(attempt=3)
+        _fail(task_run)
+        assert schedule_retries(now=NOW) == 1
+        # The run was cancelled after the task dead-lettered.
+        WorkflowRun.objects.filter(pk=task_run.workflow_run_id).update(
+            state=WorkflowRunState.CANCELLED.value,
+            started_at=NOW,
+            finished_at=NOW,
+        )
+
+        assert requeue_dead_task_run(task_run_id=task_run.id, now=NOW)
+
+        run = WorkflowRun.objects.get(pk=task_run.workflow_run_id)
+        assert run.state == WorkflowRunState.CANCELLED.value
+        assert run.started_at == NOW
+        assert run.finished_at == NOW
+
     def test_requeue_dead_refuses_a_task_that_is_not_dead(self, task_run: TaskRun) -> None:
         """Requeueing a live task would duplicate work; only DEAD is recoverable."""
         assert requeue_dead_task_run(task_run_id=task_run.id, now=NOW) is False

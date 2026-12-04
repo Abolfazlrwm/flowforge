@@ -366,8 +366,10 @@ def requeue_dead_task_run(*, task_run_id: UUID, now: datetime | None = None) -> 
     must intervene. This is that intervention. It resets the row to ``PENDING`` (a
     fresh attempt: ``attempt = 1``, cleared finish/lease/scheduled/result) and bumps
     the fencing token so any in-flight reference to the old generation is
-    invalidated. It also reverts the parent workflow run to ``PENDING`` so the
-    scheduler re-evaluates it on the next pass.
+    invalidated. A parent run that has ``FAILED`` (the state a dead task leaves it
+    in) is reverted to ``PENDING`` so the scheduler re-evaluates it; a run that
+    already ``SUCCEEDED`` or was ``CANCELLED`` is left alone, so re-running one
+    task cannot resurrect a run that finished.
 
     Returns:
         ``True`` if this call requeued the row, ``False`` if it was gone or not
@@ -393,10 +395,11 @@ def requeue_dead_task_run(*, task_run_id: UUID, now: datetime | None = None) -> 
             result=None,
             fencing_token=F("fencing_token") + 1,
         )
-        # The run may already be FAILED (because this task was DEAD). Revert it to
-        # PENDING; advance_workflow_run re-promotes it and re-derives its state,
-        # leaving SUCCEEDED siblings untouched.
-        WorkflowRun.objects.filter(pk=task_run.workflow_run_id).update(
+        # Only a FAILED run is reverted; a SUCCEEDED or CANCELLED run must not be
+        # resurrected by re-running one of its tasks.
+        WorkflowRun.objects.filter(
+            pk=task_run.workflow_run_id, state=WorkflowRunState.FAILED.value
+        ).update(
             state=WorkflowRunState.PENDING.value,
             started_at=None,
             finished_at=None,
