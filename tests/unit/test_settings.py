@@ -21,6 +21,7 @@ def _setup_django(
     env["DJANGO_DEBUG"] = debug
     env["DJANGO_ALLOWED_HOSTS"] = "example.com"
     env["DJANGO_SECRET_KEY"] = secret_key
+    env["RABBITMQ_URL"] = "amqp://healthcheck:healthcheck@rabbitmq:5672/"
 
     return subprocess.run(
         [sys.executable, "-c", "import django; django.setup()"],
@@ -102,6 +103,29 @@ def test_prod_accepts_strong_secret_key():
     result = _setup_django("flowforge.settings.prod", secret_key="a" * 64)
 
     assert result.returncode == 0, result.stderr
+
+
+def test_prod_requires_explicit_rabbitmq_url():
+    """Production must not silently fall back to the localhost guest account."""
+    env = os.environ.copy()
+    env["DJANGO_SETTINGS_MODULE"] = "flowforge.settings.prod"
+    env["DJANGO_DEBUG"] = "False"
+    env["DJANGO_ALLOWED_HOSTS"] = "example.com"
+    env["DJANGO_SECRET_KEY"] = "a" * 64
+    env.pop("RABBITMQ_URL", None)
+
+    result = subprocess.run(
+        [sys.executable, "-c", "import django; django.setup()"],
+        cwd=PROJECT_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+
+    assert result.returncode != 0
+    assert "RABBITMQ_URL" in result.stderr
 
 
 # ---------------------------------------------------------------------------
