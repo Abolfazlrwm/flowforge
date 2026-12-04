@@ -94,10 +94,14 @@ RUN rm -rf /usr/local/lib/python3.13/site-packages
 
 # collectstatic runs under production settings so the manifest that
 # CompressedManifestStaticFilesStorage expects is generated. Production
-# settings refuse to start without a secret key, so an ephemeral one is
-# generated for the duration of this build step only.
+# settings refuse to start without a secret key or an explicit broker URL, so
+# ephemeral values are generated for the duration of this build step only:
+# collectstatic never dials the broker, but production settings still require
+# the variable to be present so a deployment cannot inherit the localhost
+# guest fallback. The real URL is supplied at runtime by Compose or the chart.
 RUN DJANGO_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(64))')" \
     DJANGO_ALLOWED_HOSTS=localhost \
+    RABBITMQ_URL="amqp://build-time-placeholder@localhost/" \
     python manage.py collectstatic --noinput \
     && chown -R flowforge:flowforge /app
 
