@@ -15,7 +15,7 @@ Django, PostgreSQL, RabbitMQ and Redis. FlowForge makes the *hard* parts of
 distributed execution explicit — leases, fencing tokens, a transactional outbox
 and at-least-once delivery — instead of hiding them behind a task decorator.
 
-**Current release: [`v1.0.2`](https://github.com/Abolfazlrwm/flowforge/releases/latest).**
+**Current release: [`v1.0.3`](https://github.com/Abolfazlrwm/flowforge/releases/latest).**
 A workflow is described, validated, published, and triggered over HTTP; the
 scheduler promotes dependency-satisfied tasks into a transactional outbox, the
 publisher delivers them to RabbitMQ with publisher confirms, and a worker claims
