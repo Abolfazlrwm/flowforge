@@ -324,7 +324,7 @@ class Worker:
         # result and skip executing the handler a second time.
         idempotency_key = payload.get("idempotency_key")
         if idempotency_key:
-            prior = self._prior_result(idempotency_key=idempotency_key, task_run_id=task_run_id)
+            prior = self._prior_result(task_run_id=task_run_id)
             if prior is not None:
                 self._finish(
                     task_run_id,
@@ -364,7 +364,7 @@ class Worker:
                 obs_metrics.TASK_LATENCY.observe(time.perf_counter() - started)
         self._finish(task_run_id, target, token, result=result, ack=ack, nack=nack)
 
-    def _prior_result(self, *, idempotency_key: str, task_run_id: UUID) -> object | None:
+    def _prior_result(self, *, task_run_id: UUID) -> object | None:
         """Return a prior task run's persisted result for a shared idempotency key.
 
         Looks for a *different* task run that already succeeded with a non-null
@@ -373,9 +373,14 @@ class Worker:
         dispatched) but does not serialise two concurrent executions of the same
         key — request-level de-duplication is the API's ``Idempotency-Key`` header.
         """
+        # The claimed row, not the dispatch envelope, defines the reuse namespace.
+        current = TaskRun.objects.only("organization_id", "idempotency_key").get(pk=task_run_id)
+        if current.organization_id is None or not current.idempotency_key:
+            return None
         prior = (
             TaskRun.objects.filter(
-                idempotency_key=idempotency_key,
+                organization_id=current.organization_id,
+                idempotency_key=current.idempotency_key,
                 state=TaskRunState.SUCCEEDED.value,
                 result__isnull=False,
             )

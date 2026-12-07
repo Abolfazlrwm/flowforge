@@ -19,7 +19,7 @@ import pika
 import pytest
 from core.broker_rabbit import QueueTypeMismatchError
 from core.domain.states import TaskRunState
-from core.models import TaskRun, WorkflowRun
+from core.models import Organization, Task, TaskRun, Workflow, WorkflowRun
 from core.observability import context as obs_context
 from core.observability import tracing
 from core.repositories.transitions import (
@@ -324,7 +324,10 @@ def test_an_idempotent_dispatch_reuses_a_prior_result(
     recorded output instead of repeating it.
     """
     prior = TaskRun.objects.create(
-        workflow_run=WorkflowRun.objects.create(workflow=workflow_run.workflow),
+        workflow_run=WorkflowRun.objects.create(
+            workflow=workflow_run.workflow, organization=workflow_run.organization
+        ),
+        organization=workflow_run.organization,
         task=task_run.task,
         state=TaskRunState.SUCCEEDED.value,
         idempotency_key="shared-key",
@@ -342,6 +345,27 @@ def test_an_idempotent_dispatch_reuses_a_prior_result(
     assert _CALLS == []  # the handler did not run a second time
     assert task_run.state == TaskRunState.SUCCEEDED.value
     assert task_run.result == prior.result
+
+
+@pytest.mark.parametrize("legacy", [False, True], ids=["different-tenant", "unscoped"])
+def test_result_reuse_requires_a_tenant_namespace(task_run: TaskRun, legacy: bool) -> None:
+    """Separate organizations and unscoped historical rows have independent results."""
+    other = None if legacy else Organization.objects.create(name="Second", slug="second")
+    workflow = Workflow.objects.create(organization=other, name="etl", version=1)
+    TaskRun.objects.create(
+        organization=other,
+        workflow_run=WorkflowRun.objects.create(workflow=workflow, organization=other),
+        task=Task.objects.create(workflow=workflow, key="extract", task_type="test.returns"),
+        state=TaskRunState.SUCCEEDED.value,
+        idempotency_key="operation",
+        result={"echo": "prior"},
+    )
+    TaskRun.objects.filter(pk=task_run.pk).update(idempotency_key="operation")
+    payload = _payload(task_run, task_type="test.returns", config={"tag": "new"})
+    payload["idempotency_key"] = "operation"
+    _worker().process(payload, ack=lambda: None, nack=lambda _requeue: None)
+    task_run.refresh_from_db()
+    assert task_run.result == {"echo": "new", "ok": True}
 
 
 def test_a_dispatch_without_an_idempotency_key_always_executes(task_run: TaskRun) -> None:
