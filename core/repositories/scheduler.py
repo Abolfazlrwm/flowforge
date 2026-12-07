@@ -26,6 +26,7 @@ from core.models import (
     TaskRun,
     WorkflowRun,
 )
+from core.observability.metrics import SCHEDULED_TRIGGER_ATTEMPTS
 from core.observability.tracing import (
     context_from_traceparent,
     current_traceparent,
@@ -464,8 +465,10 @@ def tick_scheduled_triggers(
                 scheduled.last_run_at = moment
                 scheduled.save(update_fields=["next_run_at", "last_run_at"])
         except Exception:
+            SCHEDULED_TRIGGER_ATTEMPTS.labels(outcome="error").inc()
             logger.exception("scheduled_trigger_failed", trigger_id=str(trigger_id))
             continue
+        SCHEDULED_TRIGGER_ATTEMPTS.labels(outcome="fired" if published else "unpublished").inc()
         triggered += int(published)
 
     return triggered

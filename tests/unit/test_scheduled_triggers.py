@@ -12,6 +12,7 @@ from datetime import timedelta
 
 import pytest
 from core.models import ScheduledTrigger, Task, Workflow, WorkflowRun
+from core.observability.metrics import REGISTRY
 from core.repositories.scheduler import schedule_once, tick_scheduled_triggers
 from core.services import runs as run_service
 
@@ -135,3 +136,24 @@ def test_schedule_once_fires_due_triggers_in_the_same_pass() -> None:
     assert WorkflowRun.objects.count() == 1
     # The triggered run has one ready task, so it gets one dispatch.
     assert enqueued == 1
+
+
+def test_attempt_counters_distinguish_outcomes_and_ignore_idle_polls() -> None:
+    def count(outcome: str) -> float:
+        return (
+            REGISTRY.get_sample_value(
+                "flowforge_scheduled_trigger_attempts_total", {"outcome": outcome}
+            )
+            or 0.0
+        )
+
+    before = {outcome: count(outcome) for outcome in ("fired", "unpublished", "error")}
+    _due_trigger(workflow=_published_workflow("valid"))
+    _due_trigger(workflow=Workflow.objects.create(name="draft", version=1))
+    invalid = _due_trigger(workflow=_published_workflow("invalid"), cron="not a schedule")
+    assert tick_scheduled_triggers(now=NOW) == 1
+    invalid.enabled = False
+    invalid.save(update_fields=["enabled"])
+    assert tick_scheduled_triggers(now=NOW) == 0
+    for outcome, original in before.items():
+        assert count(outcome) == original + 1
