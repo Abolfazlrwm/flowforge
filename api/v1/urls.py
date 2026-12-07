@@ -10,8 +10,6 @@ from __future__ import annotations
 
 from django.urls import URLPattern, path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
-from rest_framework.authtoken.views import obtain_auth_token
-from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from api.views import (
     ApiKeyListCreateView,
@@ -24,6 +22,9 @@ from api.views import (
     RunDetailView,
     RunEventsView,
     RunListCreateView,
+    ScopedAuthTokenView,
+    ScopedTokenPairView,
+    ScopedTokenRefreshView,
     TaskRunRequeueView,
     WorkflowDetailView,
     WorkflowListCreateView,
@@ -33,9 +34,9 @@ urlpatterns: list[URLPattern] = [
     # --- authentication -----------------------------------------------------
     # Two mechanisms, both real: a DRF token is revocable by deleting a row, a
     # JWT is short-lived and stateless. Clients pick per their revocation needs.
-    path("auth/token/", obtain_auth_token, name="auth-token"),
-    path("auth/jwt/", TokenObtainPairView.as_view(), name="auth-jwt"),
-    path("auth/jwt/refresh/", TokenRefreshView.as_view(), name="auth-jwt-refresh"),
+    path("auth/token/", ScopedAuthTokenView.as_view(), name="auth-token"),
+    path("auth/jwt/", ScopedTokenPairView.as_view(), name="auth-jwt"),
+    path("auth/jwt/refresh/", ScopedTokenRefreshView.as_view(), name="auth-jwt-refresh"),
     path("auth/me/", MeView.as_view(), name="auth-me"),
     # --- definitions --------------------------------------------------------
     path("workflows/", WorkflowListCreateView.as_view(), name="workflow-list"),

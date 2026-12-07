@@ -43,11 +43,13 @@ from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
 from rest_framework import status
+from rest_framework.authtoken.views import ObtainAuthToken
 from rest_framework.generics import ListAPIView, RetrieveAPIView
 from rest_framework.permissions import SAFE_METHODS, AllowAny
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from api import schema as _schema_extensions  # noqa: F401 - registers the OpenAPI auth scheme
 from api import tenancy
@@ -79,6 +81,26 @@ from api.serializers import (
 )
 
 IDEMPOTENCY_HEADER = "Idempotency-Key"
+
+
+class ScopedAuthTokenView(ObtainAuthToken):
+    """Issue a revocable token under the configured authentication budget."""
+
+    # DRF's ObtainAuthToken explicitly disables global throttles.
+    throttle_classes = APIView.throttle_classes
+    throttle_scope = "auth"
+
+
+class ScopedTokenPairView(TokenObtainPairView):
+    """Charge JWT issuance to the same budget as DRF token issuance."""
+
+    throttle_scope = "auth"
+
+
+class ScopedTokenRefreshView(TokenRefreshView):
+    """Charge refreshes to the authentication budget, not the read budget."""
+
+    throttle_scope = "auth"
 
 
 class MeView(APIView):
@@ -454,6 +476,7 @@ class ApiKeyListCreateView(APIView):
         responses={201: ApiKeyCreatedSerializer},
         tags=["api keys"],
     )
+    @transaction.atomic
     def post(self, request: Request) -> Response:
         """Issue a key and return its plaintext value once."""
         body = ApiKeyCreateSerializer(data=request.data)
@@ -487,9 +510,13 @@ class ApiKeyRotateView(APIView):
 
     @extend_schema(
         request=None,
-        responses={200: ApiKeyCreatedSerializer},
+        responses={
+            200: ApiKeyCreatedSerializer,
+            409: OpenApiResponse(description="The key has already been revoked or rotated."),
+        },
         tags=["api keys"],
     )
+    @transaction.atomic
     def post(self, request: Request, pk: Any) -> Response:
         """Rotate the key named by ``pk`` within the caller's organization."""
         api_key = get_object_or_404(_api_key_queryset(request), pk=pk)
@@ -518,6 +545,7 @@ class ApiKeyRevokeView(APIView):
         responses={200: ApiKeySerializer},
         tags=["api keys"],
     )
+    @transaction.atomic
     def post(self, request: Request, pk: Any) -> Response:
         """Revoke the key named by ``pk`` within the caller's organization."""
         api_key = get_object_or_404(_api_key_queryset(request), pk=pk)

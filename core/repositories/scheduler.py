@@ -26,6 +26,7 @@ from core.models import (
     TaskRun,
     WorkflowRun,
 )
+from core.observability.metrics import SCHEDULED_TRIGGER_ATTEMPTS
 from core.observability.tracing import (
     context_from_traceparent,
     current_traceparent,
@@ -45,49 +46,28 @@ from core.repositories.transitions import (
 logger = structlog.get_logger(__name__)
 
 
-def _is_eligible(spec: TaskDefinition, succeeded: set[str]) -> bool:
-    """Whether ``spec``'s dependencies are satisfied, honouring ``join``.
-
-    ``all`` is the default and the classic fan-in: every dependency must have
-    succeeded. ``any`` is for alternative branches — the task runs once *one*
-    upstream path completed, which is what a fan-in over "either A or B" means.
-    """
-    if spec.join == "any":
-        return any(dependency in succeeded for dependency in spec.depends_on)
-    return all(dependency in succeeded for dependency in spec.depends_on)
-
-
-def _should_skip(
+def _pending_target(
     spec: TaskDefinition,
     *,
     succeeded: set[str],
     skipped: set[str],
     context: dict[str, object],
-) -> bool:
-    """Whether ``spec`` must be skipped rather than run.
-
-    Two distinct reasons, checked in this order:
-
-    1. **The condition is false.** ``when`` is evaluated against the run's task
-       results; a false condition means "this branch is not taken".
-    2. **A dependency was skipped.** A branch that was not taken cannot feed the
-       tasks below it, so the skip propagates instead of leaving them ``PENDING``
-       forever — which would stall the run rather than finish it.
-
-    For ``join="any"`` the propagation is weaker: the task is skipped only when
-    *every* dependency was skipped, because one surviving path is enough.
-
-    Raises:
-        ExpressionError: if the condition names something the context lacks. A
-            broken condition is a definition bug, not a silent skip.
-    """
+) -> TaskRunState | None:
+    """Resolve the join before reading upstream results; None means keep waiting."""
+    if spec.depends_on:
+        if spec.join == "any":
+            if skipped.issuperset(spec.depends_on):
+                return TaskRunState.SKIPPED
+            if succeeded.isdisjoint(spec.depends_on):
+                return None
+        else:
+            if not skipped.isdisjoint(spec.depends_on):
+                return TaskRunState.SKIPPED
+            if not succeeded.issuperset(spec.depends_on):
+                return None
     if spec.when is not None and not evaluate_condition(spec.when, context):
-        return True
-    if spec.join == "any":
-        if any(dependency in succeeded for dependency in spec.depends_on):
-            return False
-        return all(dependency in skipped for dependency in spec.depends_on)
-    return any(dependency in skipped for dependency in spec.depends_on)
+        return TaskRunState.SKIPPED
+    return TaskRunState.READY
 
 
 def enqueue_ready_tasks(run: WorkflowRun) -> int:
@@ -226,6 +206,49 @@ def _advance_compensation(*, run: WorkflowRun, definition: WorkflowDefinition) -
     return True
 
 
+def _advance_pending(
+    definition: WorkflowDefinition, task_runs: list[TaskRun]
+) -> tuple[int, set[str]]:
+    """Apply one topological eligibility pass; return promotions and skipped task keys."""
+    succeeded = {tr.task.key for tr in task_runs if tr.state == TaskRunState.SUCCEEDED.value}
+    skipped = {tr.task.key for tr in task_runs if tr.state == TaskRunState.SKIPPED.value}
+    # The condition context is the run's *results*, keyed by task. Only tasks
+    # that produced one appear, so `tasks.extract.amount` is a meaningful
+    # lookup and a missing key is a loud error rather than a silent false.
+    context: dict[str, object] = {
+        "tasks": {tr.task.key: tr.result for tr in task_runs if tr.result is not None}
+    }
+    specs = {spec.key: spec for spec in definition.tasks}
+    by_key = {tr.task.key: tr for tr in task_runs}
+
+    promoted = 0
+    # Iterate in dependency order, not in the order the database returned the
+    # rows. PostgreSQL makes no ordering guarantee, so iterating the queryset
+    # directly makes skip/promotion propagation order-dependent: a dependant
+    # processed before the dependency it waits on would not yet see that
+    # dependency skipped, and a single pass would leave it PENDING. The
+    # topological order puts every dependency before its dependants, so one
+    # pass fully propagates skips and promotions deterministically.
+    for key in definition.graph.topological_order():
+        task_run = by_key.get(key)
+        if task_run is None or task_run.state != TaskRunState.PENDING.value:
+            continue
+        spec = specs[key]
+        target = _pending_target(spec, succeeded=succeeded, skipped=skipped, context=context)
+        if target is None or not transition_task_run(
+            task_run_id=task_run.id,
+            expected=TaskRunState.PENDING,
+            target=target,
+            organization_id=task_run.organization_id,
+        ):
+            continue
+        if target is TaskRunState.SKIPPED:
+            skipped.add(key)
+        else:
+            promoted += 1
+    return promoted, skipped
+
+
 def advance_workflow_run(run: WorkflowRun) -> tuple[int, int]:
     """Promote eligible pending tasks and dispatch the ready ones.
 
@@ -252,48 +275,7 @@ def advance_workflow_run(run: WorkflowRun) -> tuple[int, int]:
         definition.graph  # noqa: B018 - forcing the cached property is the point
 
         task_runs = list(TaskRun.objects.filter(workflow_run=run).select_related("task"))
-        succeeded = {tr.task.key for tr in task_runs if tr.state == TaskRunState.SUCCEEDED.value}
-        skipped = {tr.task.key for tr in task_runs if tr.state == TaskRunState.SKIPPED.value}
-        # The condition context is the run's *results*, keyed by task. Only tasks
-        # that produced one appear, so `tasks.extract.amount` is a meaningful
-        # lookup and a missing key is a loud error rather than a silent false.
-        context: dict[str, object] = {
-            "tasks": {tr.task.key: tr.result for tr in task_runs if tr.result is not None}
-        }
-        specs = {spec.key: spec for spec in definition.tasks}
-        by_key = {tr.task.key: tr for tr in task_runs}
-
-        promoted = 0
-        # Iterate in dependency order, not in the order the database returned the
-        # rows. PostgreSQL makes no ordering guarantee, so iterating the queryset
-        # directly makes skip/promotion propagation order-dependent: a dependant
-        # processed before the dependency it waits on would not yet see that
-        # dependency skipped, and a single pass would leave it PENDING. The
-        # topological order puts every dependency before its dependants, so one
-        # pass fully propagates skips and promotions deterministically.
-        for key in definition.graph.topological_order():
-            task_run = by_key.get(key)
-            if task_run is None or task_run.state != TaskRunState.PENDING.value:
-                continue
-            spec = specs[key]
-            if _should_skip(spec, succeeded=succeeded, skipped=skipped, context=context):
-                transition_task_run(
-                    task_run_id=task_run.id,
-                    expected=TaskRunState.PENDING,
-                    target=TaskRunState.SKIPPED,
-                    # The row is already in memory; passing its tenant avoids a
-                    # SELECT per transition (see `transition_task_run`).
-                    organization_id=task_run.organization_id,
-                )
-                skipped.add(key)
-                continue
-            if _is_eligible(spec, succeeded) and transition_task_run(
-                task_run_id=task_run.id,
-                expected=TaskRunState.PENDING,
-                target=TaskRunState.READY,
-                organization_id=task_run.organization_id,
-            ):
-                promoted += 1
+        promoted, skipped = _advance_pending(definition, task_runs)
 
         # Start the run as soon as it has any live work to do. A run whose every
         # task is skipped has no live work, but it still has to *start* before it
@@ -419,12 +401,10 @@ def tick_scheduled_triggers(
     others skip locked rows and move on. No distributed lock, no coordination
     protocol — the database is the mutex.
 
-    The claim-and-advance happens inside one transaction that is committed
-    *before* any workflow is triggered. That ordering matters for two reasons:
-    it releases the row lock so a slow trigger cannot block the others, and it
-    means ``next_run_at`` is advanced before the trigger runs. If the trigger
-    then raises, the clock already says "I fired at this time", so recovery is a
-    missing run, never a double-fire.
+    Creating the run and advancing its clock commit in one transaction per
+    trigger. A failed creation leaves the occurrence due for the next pass;
+    the remaining candidates can still fire. Missed intervals are coalesced
+    into one run, not replayed individually.
 
     A trigger whose workflow has no tasks is a dangling reference (the workflow
     was never published). Such a trigger is advanced but not fired — the operator
@@ -444,59 +424,51 @@ def tick_scheduled_triggers(
     # run against it cannot race anyway; there the lock is advisory only.
     skip_locked = connection.vendor == "postgresql"
 
-    # The ordering matters: oldest first, so a backlog is drained in sequence
-    # rather than jumping around. The lock is held only across the clock advance;
-    # `trigger` runs after the transaction commits.
-    with transaction.atomic():
-        due = list(
-            ScheduledTrigger.objects.filter(enabled=True, next_run_at__lte=moment)
-            .select_related("workflow", "workflow__organization")
-            # Lock only the trigger rows. `workflow.organization` is nullable, so
-            # the join is an OUTER join, and PostgreSQL refuses `FOR UPDATE` on the
-            # nullable side; `of=("self",)` keeps the lock on the non-nullable side.
-            # SQLite has no row locks and ignores this.
-            .select_for_update(skip_locked=skip_locked, of=("self",))
-            .order_by("next_run_at")
-        )
-        for scheduled in due:
-            itr = croniter(scheduled.cron_expression, moment)
-            next_dt = itr.get_next(datetime)
-            # Older croniter builds can return a naive value; the field is
-            # tz-aware, so a naive result would raise on save. Normalise.
-            if timezone.is_naive(next_dt):
-                next_dt = timezone.make_aware(next_dt, UTC)
-            scheduled.next_run_at = next_dt
-            scheduled.last_run_at = moment
-            scheduled.save(update_fields=["next_run_at", "last_run_at"])
-
-    # Outside the row lock: trigger each advanced workflow. A trigger that raises
-    # must not abort the rest, and must not double-fire (the clock advanced above).
-    for scheduled in due:
-        # A workflow with no tasks was never published; advancing was enough.
-        if not Task.objects.filter(workflow_id=scheduled.workflow_id).exists():
-            logger.warning(
-                "scheduled_trigger_unpublished",
-                trigger_id=str(scheduled.id),
-                workflow_id=str(scheduled.workflow_id),
-            )
-            continue
+    candidates = list(
+        ScheduledTrigger.objects.filter(enabled=True, next_run_at__lte=moment)
+        .order_by("next_run_at", "pk")
+        .values_list("pk", flat=True)
+    )
+    for trigger_id in candidates:
         try:
-            trigger(
-                workflow=scheduled.workflow,
-                requested_by_id=requested_by_id,
-                organization=scheduled.workflow.organization,
-            )
+            with transaction.atomic():
+                # Recheck after discovery: a peer may already have fired,
+                # disabled or rescheduled this trigger. Lock only the trigger,
+                # not the nullable organization joined for run creation.
+                scheduled = (
+                    ScheduledTrigger.objects.select_for_update(
+                        skip_locked=skip_locked, of=("self",)
+                    )
+                    .select_related("workflow__organization")
+                    .filter(pk=trigger_id, enabled=True, next_run_at__lte=moment)
+                    .first()
+                )
+                if scheduled is None:
+                    continue
+                next_dt = croniter(scheduled.cron_expression, moment).get_next(datetime)
+                if timezone.is_naive(next_dt):
+                    next_dt = timezone.make_aware(next_dt, UTC)
+                published = Task.objects.filter(workflow_id=scheduled.workflow_id).exists()
+                if published:
+                    trigger(
+                        workflow=scheduled.workflow,
+                        requested_by_id=requested_by_id,
+                        organization=scheduled.workflow.organization,
+                    )
+                else:
+                    logger.warning(
+                        "scheduled_trigger_unpublished",
+                        trigger_id=str(trigger_id),
+                        workflow_id=str(scheduled.workflow_id),
+                    )
+                scheduled.next_run_at = next_dt
+                scheduled.last_run_at = moment
+                scheduled.save(update_fields=["next_run_at", "last_run_at"])
         except Exception:
-            # The trigger advanced, so this failure is a missing run, not a
-            # double-fire. Log and continue so one broken trigger does not
-            # stall every other scheduled workflow.
-            logger.exception(
-                "scheduled_trigger_failed",
-                trigger_id=str(scheduled.id),
-                workflow_id=str(scheduled.workflow_id),
-            )
+            SCHEDULED_TRIGGER_ATTEMPTS.labels(outcome="error").inc()
+            logger.exception("scheduled_trigger_failed", trigger_id=str(trigger_id))
             continue
-
-        triggered += 1
+        SCHEDULED_TRIGGER_ATTEMPTS.labels(outcome="fired" if published else "unpublished").inc()
+        triggered += int(published)
 
     return triggered

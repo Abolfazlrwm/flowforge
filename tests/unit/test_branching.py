@@ -13,6 +13,7 @@ from core.domain.expressions import ExpressionError
 from core.domain.states import TaskRunState, WorkflowRunState
 from core.models import Task, TaskRun, Workflow, WorkflowRun
 from core.repositories.scheduler import advance_workflow_run
+from core.services.runs import trigger
 
 pytestmark = pytest.mark.django_db
 
@@ -72,6 +73,42 @@ def test_a_false_condition_skips_the_task() -> None:
     advance_workflow_run(run)
 
     assert _state(runs, "charge") == TaskRunState.SKIPPED.value
+    run.refresh_from_db()
+    assert run.state == WorkflowRunState.SUCCEEDED.value
+
+
+def test_condition_waits_for_its_dependency_result() -> None:
+    run, runs = _build(
+        [
+            {"key": "guard"},
+            {"key": "charge", "depends_on": ["guard"], "when": "tasks.guard.amount > 100"},
+        ]
+    )
+    assert advance_workflow_run(run) == (1, 1)
+    assert _state(runs, "charge") == TaskRunState.PENDING.value
+    TaskRun.objects.filter(pk=runs["guard"].pk).update(
+        state=TaskRunState.SUCCEEDED.value, result={"amount": 500}
+    )
+    assert advance_workflow_run(run) == (1, 1)
+    assert _state(runs, "charge") == TaskRunState.READY.value
+
+
+def test_skipped_parent_needs_no_result_to_skip_its_child() -> None:
+    run, runs = _build(
+        [
+            {"key": "guard", "when": "false"},
+            {"key": "charge", "depends_on": ["guard"], "when": "tasks.guard.amount > 100"},
+        ]
+    )
+    assert advance_workflow_run(run) == (0, 0)
+    assert _state(runs, "charge") == TaskRunState.SKIPPED.value
+
+
+def test_trigger_does_not_dispatch_a_guarded_root_before_evaluation() -> None:
+    template, _ = _build([{"key": "optional", "when": "false"}])
+    run, _created = trigger(template.workflow, requested_by_id=None)
+    assert advance_workflow_run(run) == (0, 0)
+    assert run.task_runs.get().state == TaskRunState.SKIPPED.value
     run.refresh_from_db()
     assert run.state == WorkflowRunState.SUCCEEDED.value
 
