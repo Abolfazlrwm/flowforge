@@ -9,6 +9,7 @@ ORM.
 
 from __future__ import annotations
 
+import math
 import random
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -40,6 +41,10 @@ class RetryPolicy:
         """Validate the policy values."""
         if self.max_attempts < 1:
             raise InvariantViolationError(f"max_attempts must be >= 1, got {self.max_attempts}")
+        if not math.isfinite(self.base_seconds):
+            raise InvariantViolationError("base_seconds must be finite")
+        if not math.isfinite(self.max_seconds):
+            raise InvariantViolationError("max_seconds must be finite")
         if self.base_seconds < 0:
             raise InvariantViolationError(f"base_seconds must be >= 0, got {self.base_seconds}")
         if self.max_seconds < self.base_seconds:
@@ -101,7 +106,13 @@ def calculate_backoff(
     """
     if attempt < 1:
         raise InvariantViolationError(f"attempt must be >= 1, got {attempt}")
-    raw: float = min(policy.base_seconds * (2 ** (attempt - 1)), policy.max_seconds)
+    # Connection retries have no attempt limit. Scale the float directly so
+    # even a long outage never builds or converts a huge integer multiplier.
+    try:
+        raw = min(math.ldexp(policy.base_seconds, attempt - 1), policy.max_seconds)
+    except OverflowError:
+        # Both policy values are finite, so an overflow is beyond the cap.
+        raw = policy.max_seconds
     if not policy.jitter:
         return raw
     # Jitter only needs to be unpredictable enough to spread retries out; it is

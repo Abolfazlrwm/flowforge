@@ -12,6 +12,7 @@ silently exceed the operator's ceiling.
 
 from __future__ import annotations
 
+import math
 import random
 
 import pytest
@@ -161,3 +162,33 @@ class TestCalculateBackoff:
         rng = random.Random(7)
 
         assert all(calculate_backoff(attempt=20, policy=policy, rng=rng) <= 5.0 for _ in range(100))
+
+
+@pytest.mark.parametrize("value", [math.inf, -math.inf, math.nan])
+def test_retry_delays_must_be_finite(value: float) -> None:
+    """Neither the initial delay nor the cap can be a non-finite number."""
+    with pytest.raises(InvariantViolationError, match="base_seconds"):
+        RetryPolicy(base_seconds=value)
+    with pytest.raises(InvariantViolationError, match="max_seconds"):
+        RetryPolicy(max_seconds=value)
+
+
+def test_long_outage_keeps_backoff_capped() -> None:
+    """Reconnect loops can outlive the range of a floating-point multiplier."""
+    assert calculate_backoff(attempt=1025, policy=DETERMINISTIC) == DETERMINISTIC.max_seconds
+    assert calculate_backoff(attempt=100_000, policy=DETERMINISTIC) == DETERMINISTIC.max_seconds
+    policy = RetryPolicy(base_seconds=0.0, jitter=False)
+    assert calculate_backoff(attempt=100_000, policy=policy) == 0.0
+
+
+def test_large_attempt_can_still_be_below_the_cap() -> None:
+    """Use the base and exponent together rather than capping by attempt alone."""
+    policy = RetryPolicy(base_seconds=math.ldexp(1.0, -1024), jitter=False)
+    assert calculate_backoff(attempt=1025, policy=policy) == 1.0
+
+
+def test_late_retry_preserves_seeded_jitter() -> None:
+    """Large attempts still use the same full-jitter distribution."""
+    policy = RetryPolicy(base_seconds=0.5, max_seconds=30.0, jitter=True)
+    expected = random.Random(7).uniform(0.0, policy.max_seconds)
+    assert calculate_backoff(attempt=4096, policy=policy, rng=random.Random(7)) == expected
