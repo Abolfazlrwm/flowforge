@@ -9,9 +9,9 @@ The contract, which the tests pin down:
   error: another writer got there first, which is exactly what the conditional
   ``UPDATE`` is for.
 
-Every write is a single ``UPDATE ... WHERE id = ? AND state = ?``. The database
-decides the winner; no read-then-write window exists, so no lock is needed and
-no sleep is needed to make the race reliable.
+Claims and finishes use conditional updates. Operations that must inspect a row
+before choosing an outcome, such as reclaiming an expired lease, lock it inside
+a transaction. In either case the database decides who wins.
 """
 
 from __future__ import annotations
@@ -19,17 +19,20 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
+import structlog
 from django.db import transaction
 from django.db.models import F, Value
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
-from core.domain.errors import IllegalTransitionError
+from core.domain.errors import IllegalTransitionError, InvariantViolationError
 from core.domain.machines import TASK_RUN_MACHINE, WORKFLOW_RUN_MACHINE
 from core.domain.retry import calculate_backoff, get_retry_policy
 from core.domain.states import TaskRunState, WorkflowRunState
 from core.models import TaskRun, TaskRunEvent, WorkflowRun
 from core.observability import metrics as obs_metrics
+
+logger = structlog.get_logger(__name__)
 
 
 def _resolve_now(now: datetime | None) -> datetime:
@@ -113,6 +116,30 @@ def transition_workflow_run(
     return WorkflowRun.objects.filter(pk=run_id, state=expected.value).update(**updates) == 1
 
 
+def _next_retry_at(task_run: TaskRun, now: datetime) -> datetime | None:
+    """Return a due date, or no automatic retry for this attempt.
+
+    Both a reported failure and an expired lease consume an attempt. New
+    definitions are validated on publish, but an older row can have an invalid
+    policy. A finite delay can also put the due date beyond datetime.max.
+    Use the normal DEAD transition rather than rolling back the whole batch or
+    guessing a new retry budget. Never include the handler config in logs.
+    """
+    try:
+        policy = get_retry_policy(task_run.task.config)
+        if task_run.attempt >= policy.max_attempts:
+            return None
+        delay = calculate_backoff(attempt=task_run.attempt + 1, policy=policy)
+        return now + timedelta(seconds=delay)
+    except (InvariantViolationError, OverflowError) as exc:
+        logger.warning(
+            "task_retry_unavailable",
+            task_run_id=str(task_run.id),
+            reason=type(exc).__name__,
+        )
+        return None
+
+
 def reclaim_task_run(
     *,
     task_run_id: UUID,
@@ -131,9 +158,9 @@ def reclaim_task_run(
     * **Policy exhausted** (``attempt >= max_attempts``): ``RUNNING -> DEAD``. The
       task is finished and must be requeued by hand (see :func:`requeue_dead_task_run`).
 
-    The conditional ``UPDATE`` matches only while the row is still ``RUNNING`` *and*
-    its lease has already expired, so a live lease is never reclaimed and a row
-    another reaper just reclaimed is never reclaimed twice.
+    ``SELECT FOR UPDATE`` locks a row only if it is still ``RUNNING`` and its
+    lease has expired. The policy decision and update share that transaction.
+    An invalid legacy policy or impossible due date also routes to ``DEAD``.
 
     Reclaiming bumps the fencing token. The worker that held the expired lease may
     still be alive and may try to ``finish_task_run``; its token is now stale (the
@@ -156,17 +183,12 @@ def reclaim_task_run(
         if task_run is None:
             return False
 
-        policy = get_retry_policy(task_run.task.config)
-        attempt = task_run.attempt
-        if attempt < policy.max_attempts:
+        scheduled_at = _next_retry_at(task_run, moment)
+        if scheduled_at is not None:
             TASK_RUN_MACHINE.apply(TaskRunState.RUNNING, TaskRunState.RETRYING)
-            next_attempt = attempt + 1
-            scheduled_at = moment + timedelta(
-                seconds=calculate_backoff(attempt=next_attempt, policy=policy)
-            )
             updates: dict[str, object] = {
                 "state": TaskRunState.RETRYING.value,
-                "attempt": next_attempt,
+                "attempt": task_run.attempt + 1,
                 "scheduled_at": scheduled_at,
                 "lease_owner": None,
                 "lease_expires_at": None,
@@ -194,7 +216,7 @@ def reclaim_task_run(
                 kind=TaskRunEvent.Kind.RECLAIM.value,
                 from_state=TaskRunState.RUNNING.value,
                 to_state=(
-                    TaskRunState.RETRYING if attempt < policy.max_attempts else TaskRunState.DEAD
+                    TaskRunState.RETRYING if scheduled_at is not None else TaskRunState.DEAD
                 ).value,
             )
         return reclaimed
@@ -228,7 +250,8 @@ def schedule_retries(*, now: datetime | None = None, limit: int = 1000) -> int:
 
     A failed task is not terminal: it is either scheduled for another attempt
     (``FAILED -> RETRYING`` with a backoff delay in ``scheduled_at``) while
-    attempts remain, or buried (``FAILED -> DEAD``) once the policy is exhausted.
+    attempts remain, or buried (``FAILED -> DEAD``) if the policy is exhausted
+    or the next attempt cannot be scheduled.
     The scheduler's :func:`promote_due_retries` later turns the ``RETRYING`` rows
     back into ``READY`` once their delay elapses.
 
@@ -244,11 +267,8 @@ def schedule_retries(*, now: datetime | None = None, limit: int = 1000) -> int:
     moved = 0
     with transaction.atomic():
         for task_run in failed:
-            policy = get_retry_policy(task_run.task.config)
-            if task_run.attempt < policy.max_attempts:
-                scheduled_at = moment + timedelta(
-                    seconds=calculate_backoff(attempt=task_run.attempt + 1, policy=policy)
-                )
+            scheduled_at = _next_retry_at(task_run, moment)
+            if scheduled_at is not None:
                 if transition_task_run(
                     task_run_id=task_run.id,
                     expected=TaskRunState.FAILED,

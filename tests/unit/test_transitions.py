@@ -14,11 +14,14 @@ from __future__ import annotations
 
 import uuid
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
 from core.domain.errors import IllegalTransitionError, LeaseRequiredError
+from core.domain.schema import parse_workflow_definition_json
 from core.domain.states import TaskRunState, WorkflowRunState
-from core.models import TaskRun, WorkflowRun
+from core.models import Task, TaskRun, WorkflowRun
+from core.repositories.definitions import publish_definition
 from core.repositories.transitions import (
     claim_task_run,
     finish_task_run,
@@ -31,6 +34,7 @@ from core.repositories.transitions import (
     transition_task_run,
     transition_workflow_run,
 )
+from core.services.runs import trigger
 
 from tests.conftest import NOW
 
@@ -650,6 +654,42 @@ class TestRetryLifecycle:
     operator.
     """
 
+    def test_retry_example_from_the_guide(self) -> None:
+        """Execute the published example against actual rows, without sleeping."""
+        guide = Path(__file__).resolve().parents[2] / "docs/architecture/definitions.md"
+        section = guide.read_text(encoding="utf-8").split("## Retry policy", 1)[1]
+        payload = section.split("```json", 1)[1].split("```", 1)[0]
+        definition = parse_workflow_definition_json(payload)
+        workflow, _ = publish_definition(definition)
+        run, _ = trigger(workflow, requested_by_id=None)
+        task_run = TaskRun.objects.get(workflow_run=run)
+        assert task_run.task.task_type == "fail"
+        clock = NOW
+        for attempt, wait in [(1, 2), (2, 4), (3, None)]:
+            token = claim_task_run(
+                task_run_id=task_run.id, worker_id="w", lease_seconds=5, now=clock
+            )
+            assert token is not None
+            assert finish_task_run(
+                task_run_id=task_run.id,
+                target=TaskRunState.FAILED,
+                fencing_token=token,
+                now=clock,
+            )
+            assert schedule_retries(now=clock) == 1
+            task_run.refresh_from_db()
+            if wait is None:
+                assert task_run.attempt == attempt
+                assert task_run.state == TaskRunState.DEAD.value
+                assert task_run.scheduled_at is None
+                break
+            assert task_run.state == TaskRunState.RETRYING.value
+            assert task_run.attempt == attempt + 1
+            assert promote_due_retries(now=clock) == 0
+            clock += timedelta(seconds=wait)
+            assert task_run.scheduled_at == clock
+            assert promote_due_retries(now=clock) == 1
+
     def test_a_failed_task_is_scheduled_for_retry_with_backoff(self, task_run: TaskRun) -> None:
         """Attempt 2 waits ``base * 2 ** (attempt - 1)`` seconds, not immediately."""
         _disable_jitter(task_run)
@@ -677,6 +717,59 @@ class TestRetryLifecycle:
         assert task_run.state == TaskRunState.DEAD.value
         assert task_run.finished_at is not None
         assert task_run.scheduled_at is None
+
+    @pytest.mark.parametrize(
+        "invalid",
+        [{"base_seconds": "soon"}, {"base_seconds": 2e11, "max_seconds": 3e11, "jitter": False}],
+    )
+    def test_an_unschedulable_old_row_cannot_abort_the_batch(
+        self, task_run: TaskRun, invalid: dict
+    ) -> None:
+        """A bad stored policy or timestamp must not strand other tasks in FAILED."""
+        task_run.task.config = {"retry": invalid}
+        task_run.task.save(update_fields=["config"])
+        other = Task.objects.create(
+            workflow=task_run.task.workflow,
+            key="other",
+            task_type="other",
+            config={"retry": {"jitter": "false"}},
+        )
+        peer = TaskRun.objects.create(
+            workflow_run=task_run.workflow_run,
+            task=other,
+            organization=task_run.organization,
+            state=TaskRunState.READY.value,
+        )
+        _fail(task_run)
+        _fail(peer)
+        assert schedule_retries(now=NOW) == 2
+        task_run.refresh_from_db()
+        peer.refresh_from_db()
+        assert task_run.state == TaskRunState.DEAD.value
+        assert task_run.attempt == 1
+        assert task_run.scheduled_at is None
+        assert task_run.events.filter(kind="dead", to_state="dead").count() == 1
+        assert peer.state == TaskRunState.RETRYING.value
+        assert peer.scheduled_at == NOW + timedelta(seconds=2)
+        assert peer.attempt == 2
+        assert schedule_retries(now=NOW) == 0
+
+    def test_reaping_an_invalid_legacy_policy_releases_the_lease(self, task_run: TaskRun) -> None:
+        """Reclaim consumes the attempt even when a stored setting is unreadable."""
+        task_run.task.config = {"retry": {"max_attempts": None}}
+        task_run.task.save(update_fields=["config"])
+        token = claim_task_run(task_run_id=task_run.id, worker_id="w1", lease_seconds=5, now=NOW)
+        assert token is not None
+        later = NOW + timedelta(seconds=6)
+        assert reclaim_task_run(task_run_id=task_run.id, now=later)
+        task_run.refresh_from_db()
+        assert task_run.state == TaskRunState.DEAD.value
+        assert task_run.finished_at == later
+        assert task_run.lease_owner is None
+        assert task_run.lease_expires_at is None
+        assert task_run.fencing_token == token + 1
+        assert task_run.events.filter(kind="reclaim", to_state="dead").count() == 1
+        assert not reclaim_task_run(task_run_id=task_run.id, now=later)
 
     def test_schedule_retries_ignores_tasks_that_are_not_failed(self, task_run: TaskRun) -> None:
         """A READY row is already dispatchable; retrying it would double-run it."""
