@@ -96,6 +96,49 @@ class TestGetRetryPolicy:
         """JSON payloads from the API may carry numbers as strings."""
         assert get_retry_policy({"retry": {"max_attempts": "4"}}).max_attempts == 4
 
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [("false", False), (" FaLsE ", False), ("TRUE", True), ("0", False), (1, True), (0, False)],
+    )
+    def test_jitter_is_decoded_not_tested_for_truthiness(
+        self, value: object, expected: bool
+    ) -> None:
+        """A nonempty 'false' must not turn jitter on."""
+        policy = get_retry_policy({"retry": {"jitter": value}})
+        assert policy.jitter is expected
+
+    def test_supported_numbers_keep_their_values(self) -> None:
+        """A whole numeric attempt count and string delays remain compatible."""
+        block = {"max_attempts": 4.0, "base_seconds": "0.25", "max_seconds": "2", "jitter": "0"}
+        assert get_retry_policy({"retry": block}) == RetryPolicy(4, 0.25, 2.0, False)
+
+    @pytest.mark.parametrize(
+        ("key", "value"),
+        [
+            ("max_attempts", True),
+            ("max_attempts", 2.75),
+            ("max_attempts", 2_147_483_648),
+            ("max_attempts", "many"),
+            ("max_attempts", None),
+            ("max_attempts", math.inf),
+            ("base_seconds", False),
+            ("base_seconds", None),
+            ("base_seconds", "soon"),
+            ("max_seconds", []),
+            ("max_seconds", "NaN"),
+            pytest.param("max_seconds", 10**400, id="integer-too-large-for-float"),
+            ("max_seconds", 1e30),
+            ("jitter", "sometimes"),
+            ("jitter", None),
+            ("jitter", 2),
+            ("jitter", {}),
+        ],
+    )
+    def test_bad_input_names_the_setting(self, key: str, value: object) -> None:
+        """Do not truncate a budget, treat a flag as seconds or leak conversion errors."""
+        with pytest.raises(InvariantViolationError, match=key):
+            get_retry_policy({"retry": {key: value}})
+
     def test_an_invalid_value_is_rejected_at_read_time(self) -> None:
         """The policy is validated when read, not silently clamped."""
         with pytest.raises(InvariantViolationError):
@@ -110,7 +153,7 @@ class TestCalculateBackoff:
         [(1, 1.0), (2, 2.0), (3, 4.0), (4, 8.0), (5, 16.0), (6, 32.0)],
     )
     def test_growth_doubles_per_attempt(self, attempt: int, expected: float) -> None:
-        """The first retry waits ``base``; each subsequent one doubles."""
+        """The curve starts at ``base`` for index one; tasks retry at index two."""
         assert calculate_backoff(attempt=attempt, policy=DETERMINISTIC) == expected
 
     def test_the_delay_is_capped(self) -> None:

@@ -144,6 +144,27 @@ class TestShapeErrors:
         with pytest.raises(DefinitionSchemaError, match=r"\$\.tasks\[0\]"):
             validate_payload(payload)
 
+    def test_bad_retry_settings_name_each_affected_task(self) -> None:
+        """Reject invalid policies while the author can still correct them."""
+        payload = _payload()
+        payload["tasks"][0]["config"] = {"retry": {"jitter": "maybe"}}
+        payload["tasks"][1]["config"] = {"retry": {"base_seconds": 5, "max_seconds": 2}}
+        with pytest.raises(DefinitionSchemaError) as exc:
+            parse_workflow_definition(payload)
+        problems = exc.value.problems
+        assert len(problems) == 2
+        assert any("$.tasks[0].config.retry" in p and "jitter" in p for p in problems)
+        assert any("$.tasks[1].config.retry" in p and "max_seconds" in p for p in problems)
+
+    def test_retry_validation_does_not_rewrite_handler_input(self) -> None:
+        """Preserve the submitted definition, even when individual fields are coerced."""
+        payload = _payload()
+        config = {"retry": {"jitter": "false", "max_attempts": "4", "extra": 1}, "mode": "fast"}
+        payload["tasks"][1]["config"] = config
+        snapshot = json.dumps(config)
+        definition = parse_workflow_definition(payload)
+        assert to_payload(definition)["tasks"][1]["config"] == json.loads(snapshot)
+
     def test_a_task_missing_a_key(self) -> None:
         """The path is the item, not the property inside it.
 

@@ -13,6 +13,7 @@ import math
 import random
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from core.domain.errors import InvariantViolationError
@@ -24,8 +25,9 @@ class RetryPolicy:
 
     Attributes:
         max_attempts: Total attempts allowed (first attempt + retries). Must be >= 1.
-        base_seconds: The delay before the *second* attempt; the first retry waits
-            ``base_seconds``, the next ``base_seconds * 2``, and so on.
+        base_seconds: Scale of the backoff curve at index one. The first task
+            attempt has no retry delay. Its first retry uses index two (twice
+            the base, before the cap and optional jitter).
         max_seconds: Upper bound on the delay; the exponential growth is capped here.
         jitter: When true, the delay is multiplied by a uniform random factor in
             ``[0, 1]`` (full jitter) so many failing tasks do not all retry in
@@ -66,25 +68,79 @@ DEFAULT_RETRY_POLICY = RetryPolicy()
 CONNECTION_BACKOFF = RetryPolicy(max_attempts=1, base_seconds=0.5, max_seconds=30.0, jitter=True)
 
 
+# A task attempt is stored in a PositiveIntegerField. No timestamp pair can
+# span more than the datetime range; the actual due date is checked at runtime.
+_MAX_TASK_ATTEMPTS = 2_147_483_647
+_DATETIME_SPAN = (datetime.max - datetime.min).total_seconds()
+
+
+def _attempts(value: object) -> int:
+    """Read an integer budget without truncating fractions or treating True as one."""
+    message = "max_attempts must be an integer"
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        raise InvariantViolationError(message)
+    if isinstance(value, float) and not value.is_integer():
+        raise InvariantViolationError(message)
+    try:
+        attempts = int(value)
+    except ValueError:
+        raise InvariantViolationError(message) from None
+    if not 1 <= attempts <= _MAX_TASK_ATTEMPTS:
+        raise InvariantViolationError(f"max_attempts must be between 1 and {_MAX_TASK_ATTEMPTS}")
+    return attempts
+
+
+def _seconds(key: str, value: object) -> float:
+    """Accept numbers and numeric strings; RetryPolicy checks finiteness and bounds."""
+    message = f"{key} must be a number"
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        raise InvariantViolationError(message)
+    try:
+        seconds = float(value)
+    except (ValueError, OverflowError):
+        raise InvariantViolationError(message) from None
+    if seconds >= _DATETIME_SPAN:
+        raise InvariantViolationError(f"{key} exceeds the timestamp range")
+    return seconds
+
+
+def _jitter(value: object) -> bool:
+    """Decode explicit flags, never the truthiness of a non-empty string."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)) and value in (0, 1):
+        return bool(value)
+    if isinstance(value, str):
+        flag = value.strip().casefold()
+        if flag in ("true", "1"):
+            return True
+        if flag in ("false", "0"):
+            return False
+    raise InvariantViolationError("jitter must be true, false, 1 or 0")
+
+
 def get_retry_policy(config: Mapping[str, Any] | None) -> RetryPolicy:
     """Read the retry policy out of a task's ``config`` mapping.
 
     The domain layer stays Django-free, so this takes the config dict directly
-    rather than a ``Task`` model. A missing or empty ``retry`` block yields the
-    :data:`DEFAULT_RETRY_POLICY`. Unknown keys are ignored; only ``max_attempts``,
-    ``base_seconds``, ``max_seconds`` and ``jitter`` are read, and each is
-    re-validated by :class:`RetryPolicy`.
+    rather than a ``Task`` model. Missing and non-mapping ``retry`` blocks use
+    :data:`DEFAULT_RETRY_POLICY`. Unknown keys are ignored. Reading a numeric
+    string or an explicit boolean flag never modifies the handler's input.
+
+    Raises:
+        InvariantViolationError: if a recognised setting is invalid.
     """
     if not config:
         return DEFAULT_RETRY_POLICY
     retry = config.get("retry")
     if not isinstance(retry, Mapping):
         return DEFAULT_RETRY_POLICY
+    defaults = DEFAULT_RETRY_POLICY
     return RetryPolicy(
-        max_attempts=int(retry.get("max_attempts", DEFAULT_RETRY_POLICY.max_attempts)),
-        base_seconds=float(retry.get("base_seconds", DEFAULT_RETRY_POLICY.base_seconds)),
-        max_seconds=float(retry.get("max_seconds", DEFAULT_RETRY_POLICY.max_seconds)),
-        jitter=bool(retry.get("jitter", DEFAULT_RETRY_POLICY.jitter)),
+        max_attempts=_attempts(retry.get("max_attempts", defaults.max_attempts)),
+        base_seconds=_seconds("base_seconds", retry.get("base_seconds", defaults.base_seconds)),
+        max_seconds=_seconds("max_seconds", retry.get("max_seconds", defaults.max_seconds)),
+        jitter=_jitter(retry.get("jitter", defaults.jitter)),
     )
 
 

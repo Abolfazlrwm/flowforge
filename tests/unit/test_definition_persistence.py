@@ -87,6 +87,14 @@ class TestPublish:
         assert load.depends_on == ["extract"]
         assert load.config == {"dsn": "x"}
 
+    def test_a_direct_publish_also_checks_the_retry_policy(self) -> None:
+        """An in-process caller need not have gone through the JSON parser."""
+        task = TaskDefinition("extract", "http", config={"retry": {"jitter": "maybe"}})
+        with pytest.raises(DefinitionError, match=r"extract.*config\.retry.*jitter"):
+            publish_definition(_definition(tasks=(task,)))
+        assert _workflow_row_count() == 0
+        assert not Task.objects.exists()
+
     def test_publish_refuses_a_cyclic_definition(self) -> None:
         """Refused before anything is written, not rolled back afterwards."""
         cyclic = WorkflowDefinition(

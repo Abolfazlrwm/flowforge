@@ -103,6 +103,22 @@ class TestPublishValidation:
         assert "tasks" in response.data["error"]["message"]
         assert Workflow.objects.count() == 0
 
+    def test_invalid_retry_policy_is_400_before_any_rows_are_written(
+        self, staff_client: APIClient
+    ) -> None:
+        """Report the task and field now, not on the first scheduler pass."""
+        payload = definition_payload()
+        payload["tasks"][1]["config"] = {"retry": {"max_attempts": 1.5}}
+        response = self._publish(staff_client, payload)
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        error = response.data["error"]
+        assert error["code"] == "validation_error"
+        assert "$.tasks[1].config.retry" in error["message"]
+        assert "max_attempts" in error["message"]
+        assert not Workflow.objects.exists()
+        assert not Task.objects.exists()
+
     def test_an_unknown_field_is_400(self, staff_client: APIClient) -> None:
         """`additionalProperties: false` is what makes a typo loud."""
         payload = definition_payload()

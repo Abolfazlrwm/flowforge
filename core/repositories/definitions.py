@@ -20,7 +20,8 @@ from __future__ import annotations
 from django.db import transaction
 
 from core.domain.definition import TaskDefinition, WorkflowDefinition
-from core.domain.errors import DefinitionError
+from core.domain.errors import DefinitionError, InvariantViolationError
+from core.domain.retry import get_retry_policy
 from core.models import Organization, Task, Workflow
 
 __all__ = [
@@ -74,7 +75,7 @@ def publish_definition(
     Raises:
         DefinitionConflictError: if `(organization, name, version)` exists with
             different content.
-        DefinitionError: if the definition's dependency graph is invalid. Checked
+        DefinitionError: if the graph or a retry policy is invalid. Checked
             first, so no rows are written for a definition that cannot run.
         IntegrityError: if two callers race on the same `(organization, name,
             version)`; the unique constraint decides the winner.
@@ -82,6 +83,13 @@ def publish_definition(
     # Force the cached graph even though the caller may not have touched it, so
     # validation happens before any row is written rather than during scheduling.
     definition.graph  # noqa: B018 — the expression statement is the assertion
+    # Direct callers can construct a definition without parsing a JSON payload.
+    # Validate on publish, not on load: legacy rows must remain readable.
+    for task in definition.tasks:
+        try:
+            get_retry_policy(task.config)
+        except InvariantViolationError as exc:
+            raise DefinitionError(f"task {task.key!r} config.retry: {exc}") from None
 
     with transaction.atomic():
         # Lock the row if it exists, so two concurrent publishes of the same
