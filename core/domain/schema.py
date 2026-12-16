@@ -25,7 +25,8 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
 
 from core.domain.definition import TaskDefinition, WorkflowDefinition
-from core.domain.errors import DomainError
+from core.domain.errors import DomainError, InvariantViolationError
+from core.domain.retry import get_retry_policy
 
 #: The shape of a single task in a definition payload.
 TASK_SCHEMA: dict[str, Any] = {
@@ -139,7 +140,7 @@ def _worst_first(problems: list[str]) -> tuple[str, ...]:
 
 
 def validate_payload(payload: Any) -> None:
-    """Validate a parsed definition payload against the JSON Schema.
+    """Validate the JSON shape, then check the scheduler settings in each config.
 
     A non-mapping payload is reported by the schema itself, with ``$`` as its
     path, so there is one error format for every shape problem rather than a
@@ -160,6 +161,17 @@ def validate_payload(payload: Any) -> None:
         raise DefinitionSchemaError(
             _worst_first([f"{error.json_path}: {error.message}" for error in errors])
         )
+
+    # Only inspect configs once the outer shape is known. Use the same parser as
+    # the scheduler so the API cannot disagree about defaults or type coercion.
+    problems = []
+    for index, task in enumerate(payload["tasks"]):
+        try:
+            get_retry_policy(task.get("config"))
+        except InvariantViolationError as error:
+            problems.append(f"$.tasks[{index}].config.retry: {error}")
+    if problems:
+        raise DefinitionSchemaError(_worst_first(problems))
 
 
 def parse_workflow_definition(payload: Any) -> WorkflowDefinition:

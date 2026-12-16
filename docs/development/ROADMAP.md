@@ -18,9 +18,10 @@ what exists but is not proven.
   Prometheus scrape, but no Alertmanager configuration. A starter rule set for
   the metrics that exist (`flowforge_dead_tasks`, queue depth, lease-reap rate)
   would make the profile operational out of the box.
-- **Coverage of the `retry` policy surface in the API.** Retry policies are read
-  from a task's `config` today; exposing them as a validated, documented field
-  of the definition schema would make them discoverable rather than folklore.
+- **Typed retry options for generated clients.** The publish API checks
+  [per-task retry policies](../architecture/definitions.md#retry-policy).
+  OpenAPI still describes `config` as free-form. Expose its optional `retry`
+  object to code generators without restricting handler-specific settings.
 
 ## Later
 

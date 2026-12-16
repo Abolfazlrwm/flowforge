@@ -12,6 +12,7 @@ silently exceed the operator's ceiling.
 
 from __future__ import annotations
 
+import math
 import random
 
 import pytest
@@ -95,6 +96,49 @@ class TestGetRetryPolicy:
         """JSON payloads from the API may carry numbers as strings."""
         assert get_retry_policy({"retry": {"max_attempts": "4"}}).max_attempts == 4
 
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [("false", False), (" FaLsE ", False), ("TRUE", True), ("0", False), (1, True), (0, False)],
+    )
+    def test_jitter_is_decoded_not_tested_for_truthiness(
+        self, value: object, expected: bool
+    ) -> None:
+        """A nonempty 'false' must not turn jitter on."""
+        policy = get_retry_policy({"retry": {"jitter": value}})
+        assert policy.jitter is expected
+
+    def test_supported_numbers_keep_their_values(self) -> None:
+        """A whole numeric attempt count and string delays remain compatible."""
+        block = {"max_attempts": 4.0, "base_seconds": "0.25", "max_seconds": "2", "jitter": "0"}
+        assert get_retry_policy({"retry": block}) == RetryPolicy(4, 0.25, 2.0, False)
+
+    @pytest.mark.parametrize(
+        ("key", "value"),
+        [
+            ("max_attempts", True),
+            ("max_attempts", 2.75),
+            ("max_attempts", 2_147_483_648),
+            ("max_attempts", "many"),
+            ("max_attempts", None),
+            ("max_attempts", math.inf),
+            ("base_seconds", False),
+            ("base_seconds", None),
+            ("base_seconds", "soon"),
+            ("max_seconds", []),
+            ("max_seconds", "NaN"),
+            pytest.param("max_seconds", 10**400, id="integer-too-large-for-float"),
+            ("max_seconds", 1e30),
+            ("jitter", "sometimes"),
+            ("jitter", None),
+            ("jitter", 2),
+            ("jitter", {}),
+        ],
+    )
+    def test_bad_input_names_the_setting(self, key: str, value: object) -> None:
+        """Do not truncate a budget, treat a flag as seconds or leak conversion errors."""
+        with pytest.raises(InvariantViolationError, match=key):
+            get_retry_policy({"retry": {key: value}})
+
     def test_an_invalid_value_is_rejected_at_read_time(self) -> None:
         """The policy is validated when read, not silently clamped."""
         with pytest.raises(InvariantViolationError):
@@ -109,7 +153,7 @@ class TestCalculateBackoff:
         [(1, 1.0), (2, 2.0), (3, 4.0), (4, 8.0), (5, 16.0), (6, 32.0)],
     )
     def test_growth_doubles_per_attempt(self, attempt: int, expected: float) -> None:
-        """The first retry waits ``base``; each subsequent one doubles."""
+        """The curve starts at ``base`` for index one; tasks retry at index two."""
         assert calculate_backoff(attempt=attempt, policy=DETERMINISTIC) == expected
 
     def test_the_delay_is_capped(self) -> None:
@@ -161,3 +205,33 @@ class TestCalculateBackoff:
         rng = random.Random(7)
 
         assert all(calculate_backoff(attempt=20, policy=policy, rng=rng) <= 5.0 for _ in range(100))
+
+
+@pytest.mark.parametrize("value", [math.inf, -math.inf, math.nan])
+def test_retry_delays_must_be_finite(value: float) -> None:
+    """Neither the initial delay nor the cap can be a non-finite number."""
+    with pytest.raises(InvariantViolationError, match="base_seconds"):
+        RetryPolicy(base_seconds=value)
+    with pytest.raises(InvariantViolationError, match="max_seconds"):
+        RetryPolicy(max_seconds=value)
+
+
+def test_long_outage_keeps_backoff_capped() -> None:
+    """Reconnect loops can outlive the range of a floating-point multiplier."""
+    assert calculate_backoff(attempt=1025, policy=DETERMINISTIC) == DETERMINISTIC.max_seconds
+    assert calculate_backoff(attempt=100_000, policy=DETERMINISTIC) == DETERMINISTIC.max_seconds
+    policy = RetryPolicy(base_seconds=0.0, jitter=False)
+    assert calculate_backoff(attempt=100_000, policy=policy) == 0.0
+
+
+def test_large_attempt_can_still_be_below_the_cap() -> None:
+    """Use the base and exponent together rather than capping by attempt alone."""
+    policy = RetryPolicy(base_seconds=math.ldexp(1.0, -1024), jitter=False)
+    assert calculate_backoff(attempt=1025, policy=policy) == 1.0
+
+
+def test_late_retry_preserves_seeded_jitter() -> None:
+    """Large attempts still use the same full-jitter distribution."""
+    policy = RetryPolicy(base_seconds=0.5, max_seconds=30.0, jitter=True)
+    expected = random.Random(7).uniform(0.0, policy.max_seconds)
+    assert calculate_backoff(attempt=4096, policy=policy, rng=random.Random(7)) == expected

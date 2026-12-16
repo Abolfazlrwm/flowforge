@@ -12,29 +12,30 @@ All paths are relative to `/api/v1/`. All bodies are JSON. All timestamps are IS
 
 ### Error envelope
 
-Every failure returns the same shape, whatever the cause:
+The standard exception handler uses this envelope. `details` is optional;
+`message` is for humans. Check the HTTP status first: an endpoint may also
+return a direct error response, such as a requeue conflict with `detail`.
 
 ```json
 {
   "error": {
-    "code": "not_found",
-    "message": "No run matches the given query.",
-    "details": {}
+    "code": "validation_error",
+    "message": "1 problem(s) in workflow definition:\n  - $.tasks[0].config.retry: jitter must be true, false, 1 or 0"
   }
 }
 ```
 
-`code` is stable and safe to branch on; `message` is for a human and may change.
-
 | `code` | Status | Meaning |
 | --- | --- | --- |
-| `validation_error` | 400 / 422 | The body is not a valid definition or trigger |
-| `not_authenticated` | 401 | No credential, or it is invalid/expired |
+| `validation_error` | 400 | The body is not a valid definition or trigger |
+| `authentication_required`, `authentication_failed` | 401 | Credentials missing or rejected |
 | `permission_denied` | 403 | Authenticated, but not allowed |
 | `not_found` | 404 | Does not exist **in this tenant** |
-| `definition_conflict` | 409 | That name and version exists with different content |
+| `method_not_allowed` | 405 | The method is not supported |
+| `conflict` | 409 | The request conflicts with existing state |
+| `idempotency_mismatch` | 422 | The same idempotency key was used for a different payload |
 | `throttled` | 429 | A rate limit was exceeded; see `Retry-After` |
-| `internal_error` | 500 | The server failed |
+| `server_error` | 500 | The server failed |
 
 ### Pagination
 
@@ -78,7 +79,11 @@ Publish a definition. Idempotent by `(name, version)`.
 | `201` | Created |
 | `200` | Already published with **identical** content |
 | `409` | Already published with **different** content — bump the version |
-| `400` / `422` | Not a valid definition (duplicate key, dangling dependency, cycle, bad config) |
+| `400` | Invalid definition (duplicate key, dangling dependency, cycle, bad retry settings) |
+
+Set [retry options](../architecture/definitions.md#retry-policy) in each task's
+`config.retry`, not at the top level. A rejected retry policy identifies its
+task by array index; the workflow is not partially published.
 
 `task_type` must name a registered handler (`noop`, `echo`, `add`,
 `wait_for_file`, `fail`). A dispatch never imports code.
@@ -146,45 +151,46 @@ One run with its task runs — the shape `POST /runs/` returns.
 
 ### `GET /runs/{id}/events/`
 
-The append-only event log of the run's tasks. Not paginated: the row count is
-bounded by the task count times the transitions each task can make.
+A plain array of task events, oldest first. An empty log is `[]`; there is no
+pagination envelope.
 
 ```json
-{"results": [
-  {"id": "…", "task_key": "extract", "kind": "promote",
-   "from_state": "pending", "to_state": "ready", "created_at": "…"}
-]}
+[
+  {"id": "…", "task_run": "…", "task_key": "extract", "kind": "retry",
+   "from_state": "failed", "to_state": "retrying", "created_at": "…"}
+]
 ```
 
-`kind` is one of `promote`, `skip`, `retry`, `dead`, `transition`.
+`kind` is one of `claim`, `finish`, `cancel`, `requeue`, `reclaim`, `promote`,
+`retry`, `dead`, `skip` or `transition`. For a `reclaim`, read `to_state` to
+distinguish a retry from a dead task.
 
 ## Task runs
 
 ### `POST /task-runs/{id}/requeue/`
 
-Move a `failed` or `dead` task run back to `ready` so it runs again.
+Requeue a **`failed`** task for a fresh attempt. The response reports the
+reset task, not a promise that a worker has started. Example fields:
 
 ```json
-{"id": "…", "task_key": "extract", "state": "ready", "attempt": 2, "fencing_token": 1}
+{"id": "…", "task_key": "extract", "state": "pending", "attempt": 1, "fencing_token": 2}
 ```
 
 | Failure | When |
 | --- | --- |
-| `409` | The task is not in a requeueable state — requeueing a running task would execute it twice |
+| `409` | The task is not `failed`, including if a scheduler has already retried or buried it |
 | `404` | No such task run in this tenant |
+
+For `dead` tasks use the [operator recovery path](../architecture/execution-model.md#retries).
 
 ## Run states
 
-```
-WorkflowRun:  pending -> running -> succeeded | failed | cancelled
-TaskRun:      pending -> ready -> running -> succeeded | failed | retried | dead
-                              -> skipped
-                              -> cancelled
-```
-
-A run is `succeeded` when every task is terminal and at least one succeeded. A
-`dead` task means every attempt was used up and a human decision is needed; it
-does not by itself fail the run.
+`failed` is a decision point for a task, not a terminal task state. The
+scheduler sends it to `retrying` or `dead`. An expired claim can reach either
+state directly. Forward tasks that all succeeded or were skipped resolve to
+success; a dead forward task contributes failure, not success. See the
+[transition tables](../architecture/execution-model.md#the-two-state-machines)
+for the complete set of states and the effect of cancellation.
 
 ## Members
 

@@ -46,6 +46,71 @@ Two properties hold at every hop:
 
 ---
 
+## Retry policy
+
+`config.retry` is optional and belongs to **one task**, not to the whole
+workflow. `max_attempts` counts the first execution. Set it to `1` to turn off
+automatic retries. An expired worker lease consumes the same budget as a
+reported failure.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `max_attempts` | `3` | Whole number from 1 through 2,147,483,647, including the first attempt |
+| `base_seconds` | `1` | Finite, nonnegative scale for the backoff curve, not a wait before the first run |
+| `max_seconds` | `60` | Finite upper bound, at least `base_seconds` |
+| `jitter` | `true` | Randomize each delay between zero and its capped value |
+
+### Reproduce a retry
+
+Use this definition in a **test** workspace. The built-in `fail` handler is
+intentional: it makes the stopping condition observable. Publish the example,
+trigger a run and read its [task events](../api/reference.md#runs).
+
+```json
+{
+  "name": "retry-demo",
+  "version": 1,
+  "tasks": [{
+    "key": "sample",
+    "task_type": "fail",
+    "config": {
+      "retry": {"max_attempts": 3, "base_seconds": 1, "max_seconds": 60, "jitter": false}
+    }
+  }]
+}
+```
+
+| Failed attempt | Next state | Earliest eligibility after scheduling |
+| --- | --- | --- |
+| 1 | `retrying`, attempt 2 | 2 seconds |
+| 2 | `retrying`, attempt 3 | 4 seconds |
+| 3 | `dead` | No automatic retry |
+
+Attempt 1 has no retry delay. The scheduler computes the delay using the
+**next** attempt's number, caps it, then applies jitter if enabled. A task
+becomes `ready` on a scheduler pass at or after the due time. The table does
+not promise a worker will start at that exact instant.
+
+### Validation and compatibility
+
+Prefer JSON numbers and booleans. Numeric strings are supported (use integer
+text for the attempt count). `jitter` also accepts `0`, `1` or the strings
+`"0"`, `"1"`, `"true"`, `"false"`, ignoring surrounding whitespace and letter
+case. In particular, `"false"` means **off**. A boolean is not a duration or
+attempt count. Missing or non-object retry blocks retain the defaults, and
+unknown keys are ignored. Validation leaves the original handler config intact.
+
+The [publish endpoint](../api/reference.md#definitions) returns HTTP `400` for
+bad settings, for example `$.tasks[0].config.retry: jitter must be true, false,
+1 or 0`. Delays must fit within the timestamp range. Existing definitions remain
+readable: if a stored policy is invalid or a computed due date overflows,
+that task goes to `dead` instead of aborting the scheduler pass. Look for
+`task_retry_unavailable` and the task run ID, then correct the policy in a new
+definition version before retrying the workload. See the
+[execution model](execution-model.md#retries) for recovery paths.
+
+---
+
 ## Why definitions are value objects, not models
 
 `TaskDefinition` and `WorkflowDefinition` are frozen dataclasses. They have no
