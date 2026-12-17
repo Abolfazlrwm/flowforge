@@ -60,7 +60,14 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 # repos at build time instead of inheriting the digest snapshot's state.
 # The digest pin freezes the base to one manifest; this keeps the packages
 # on top of it current at every build.
-RUN apt-get update \
+#
+# OS_PACKAGES_REFRESH is referenced by the RUN below, so a new value is a cache
+# miss for this layer. CI passes the build date: without it, the GitHub Actions
+# layer cache kept serving an upgrade layer from an older build, and Trivy kept
+# reporting glibc, krb5 and openssl versions that Debian had already patched.
+ARG OS_PACKAGES_REFRESH=local
+RUN echo "OS package refresh: ${OS_PACKAGES_REFRESH}" \
+    && apt-get update \
     && apt-get install -y --no-install-recommends libpq5 curl \
     && apt-get -y upgrade \
     && rm -rf /var/lib/apt/lists/*
