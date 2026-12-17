@@ -10,6 +10,7 @@ paths:
   /api/v1/auth/token/:
     post:
       operationId: auth_token_create
+      description: Issue a revocable token under the configured authentication budget.
       tags:
       - auth
       requestBody:
@@ -39,9 +40,7 @@ paths:
   /api/v1/auth/jwt/:
     post:
       operationId: auth_jwt_create
-      description: |-
-        Takes a set of user credentials and returns an access and refresh JSON web
-        token pair to prove the authentication of those credentials.
+      description: Charge JWT issuance to the same budget as DRF token issuance.
       tags:
       - auth
       requestBody:
@@ -66,9 +65,7 @@ paths:
   /api/v1/auth/jwt/refresh/:
     post:
       operationId: auth_jwt_refresh_create
-      description: |-
-        Takes a refresh type JSON web token and returns an access type JSON web
-        token if the refresh token is valid.
+      description: Charge refreshes to the authentication budget, not the read budget.
       tags:
       - auth
       requestBody:
@@ -509,6 +506,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiKeyCreated'
           description: ''
+        '409':
+          description: The key has already been revoked or rotated.
   /api/v1/api-keys/{id}/revoke/:
     post:
       operationId: api_keys_revoke_create

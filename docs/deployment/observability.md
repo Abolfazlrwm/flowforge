@@ -136,6 +136,19 @@ interval, and that noise would be worse than the missing traces.
 | A task is permanently broken | `flowforge_dead_tasks` — every attempt is exhausted and a human decision is needed. |
 | Cron did not fire | `flowforge_scheduled_triggers_due` above zero for longer than one schedule interval. |
 
+### Scheduled trigger outcomes
+
+Scrape the **scheduler** to distinguish a backlog from repeated failures.
+`flowforge_scheduled_trigger_attempts_total` counts attempts by `outcome`:
+`fired` for a created run, `unpublished` for a schedule advanced without tasks,
+and `error` for a failed attempt left due. Idle polls and rows already claimed
+by a peer do not count. The counter is process-local and resets on restart.
+
+For example, `sum(increase(flowforge_scheduled_trigger_attempts_total{outcome="error"}[5m]))`
+counts recent failures across replicas. To identify the affected schedule,
+look for `scheduled_trigger_failed` in scheduler logs; tenant and trigger IDs
+are deliberately not metric labels.
+
 ## Limitations
 
 - **No alerting rules.** The profile ships a dashboard, not an Alertmanager

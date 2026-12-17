@@ -34,8 +34,10 @@ same run serialize on the row lock; only one creates each outbox row, and
 `create_dispatch`'s unique `(task_run, fencing_token_snapshot)` constraint is the
 final backstop. Scheduled (cron) triggers are claimed with
 `SELECT … FOR UPDATE SKIP LOCKED`, so N schedulers race for each due trigger and
-exactly one fires it — the clock is advanced inside the same transaction, so
-recovery from a crash is a missing run, never a double-fire.
+only one can fire an occurrence. The run, its tasks and the new trigger clock
+commit together. A crash before commit leaves that occurrence due; a crash
+after commit leaves the run durable. Overdue intervals coalesce into one run.
+An unpublished workflow still advances without creating a run.
 
 There is **no leader election and no singleton requirement.** Adding scheduler
 replicas increases scheduling throughput and removes the scheduler as a single

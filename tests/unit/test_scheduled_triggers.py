@@ -12,6 +12,7 @@ from datetime import timedelta
 
 import pytest
 from core.models import ScheduledTrigger, Task, Workflow, WorkflowRun
+from core.observability.metrics import REGISTRY
 from core.repositories.scheduler import schedule_once, tick_scheduled_triggers
 from core.services import runs as run_service
 
@@ -59,29 +60,32 @@ def test_a_due_trigger_fires_its_workflow_and_advances_the_clock() -> None:
     assert tick_scheduled_triggers(now=NOW) == 0
 
 
-def test_the_clock_advances_even_when_the_trigger_raises() -> None:
-    """A crashing trigger is a missing run, never a double-fire: the clock moved.
+def test_failed_run_creation_rolls_back_and_can_retry(monkeypatch: pytest.MonkeyPatch) -> None:
+    broken = _due_trigger(
+        workflow=_published_workflow("first"), next_run_at=NOW - timedelta(seconds=1)
+    )
+    healthy = _due_trigger(workflow=_published_workflow("second"))
+    create_run = run_service.trigger
 
-    This is the property that makes recovery safe — after a crash mid-flight the
-    trigger already says "I fired at this time", so a retry on the same row would
-    be a duplicate, not a make-good.
-    """
-    trigger = _due_trigger(workflow=_published_workflow())
+    def fail_after_creation(*, workflow: Workflow, **kwargs: object) -> None:
+        create_run(workflow=workflow, **kwargs)
+        if workflow.pk == broken.workflow_id:
+            raise RuntimeError("could not complete scheduled occurrence")
 
-    def _boom(*_args: object, **_kwargs: object) -> object:
-        raise RuntimeError("trigger failed")
+    with monkeypatch.context() as patch:
+        patch.setattr(run_service, "trigger", fail_after_creation)
+        assert tick_scheduled_triggers(now=NOW) == 1
 
-    # `trigger` is imported locally inside `tick_scheduled_triggers`, so patch it
-    # at the source module.
-    with pytest.MonkeyPatch().context() as mp:
-        mp.setattr(run_service, "trigger", _boom)
-        fired = tick_scheduled_triggers(now=NOW)
-
-    assert fired == 0
-    assert WorkflowRun.objects.count() == 0
-    trigger.refresh_from_db()
-    assert trigger.next_run_at == NOW + timedelta(minutes=1)
-    assert trigger.last_run_at == NOW
+    broken.refresh_from_db()
+    healthy.refresh_from_db()
+    assert broken.last_run_at is None
+    assert broken.next_run_at < NOW
+    assert healthy.next_run_at > NOW
+    assert not WorkflowRun.objects.filter(workflow=broken.workflow).exists()
+    assert tick_scheduled_triggers(now=NOW) == 1
+    assert tick_scheduled_triggers(now=NOW) == 0
+    assert WorkflowRun.objects.filter(workflow=broken.workflow).count() == 1
+    assert WorkflowRun.objects.filter(workflow=healthy.workflow).count() == 1
 
 
 def test_a_disabled_trigger_is_never_fired() -> None:
@@ -132,3 +136,24 @@ def test_schedule_once_fires_due_triggers_in_the_same_pass() -> None:
     assert WorkflowRun.objects.count() == 1
     # The triggered run has one ready task, so it gets one dispatch.
     assert enqueued == 1
+
+
+def test_attempt_counters_distinguish_outcomes_and_ignore_idle_polls() -> None:
+    def count(outcome: str) -> float:
+        return (
+            REGISTRY.get_sample_value(
+                "flowforge_scheduled_trigger_attempts_total", {"outcome": outcome}
+            )
+            or 0.0
+        )
+
+    before = {outcome: count(outcome) for outcome in ("fired", "unpublished", "error")}
+    _due_trigger(workflow=_published_workflow("valid"))
+    _due_trigger(workflow=Workflow.objects.create(name="draft", version=1))
+    invalid = _due_trigger(workflow=_published_workflow("invalid"), cron="not a schedule")
+    assert tick_scheduled_triggers(now=NOW) == 1
+    invalid.enabled = False
+    invalid.save(update_fields=["enabled"])
+    assert tick_scheduled_triggers(now=NOW) == 0
+    for outcome, original in before.items():
+        assert count(outcome) == original + 1

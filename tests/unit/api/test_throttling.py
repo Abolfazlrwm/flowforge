@@ -29,7 +29,7 @@ from api.views import (
 from django.conf import settings
 from django.core.cache import cache
 from django.test import RequestFactory
-from django.urls import reverse
+from django.urls import resolve, reverse
 from rest_framework import status
 from rest_framework.test import APIClient
 from rest_framework.throttling import ScopedRateThrottle
@@ -141,3 +141,10 @@ class TestTriggerThrottle:
         listing = user_client.get(reverse("run-list"))
 
         assert listing.status_code == status.HTTP_200_OK
+
+
+@pytest.mark.parametrize("route", ["auth-token", "auth-jwt", "auth-jwt-refresh"])
+def test_credential_routes_share_the_configured_auth_scope(route: str) -> None:
+    view = resolve(reverse(route)).func.cls()
+    assert view.throttle_scope == "auth"
+    assert view.throttle_classes == APIView.throttle_classes

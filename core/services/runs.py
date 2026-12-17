@@ -170,7 +170,9 @@ def _materialise(
                 workflow_run=run,
                 organization=organization,
                 task=tasks_by_key[task.key],
-                state=initial_task_run_state(dependency_count=len(task.depends_on)).value,
+                state=initial_task_run_state(
+                    dependency_count=len(task.depends_on), conditional=task.when is not None
+                ).value,
                 # The handler idempotency key, if the task declares one. Two task
                 # runs with the same key execute the handler once; the second reuses
                 # the first's persisted result. Null means "not idempotent".

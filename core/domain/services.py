@@ -31,10 +31,10 @@ FINISHED_TASK_STATES = frozenset(
 RESOLVED_TASK_STATES = frozenset({TaskRunState.SUCCEEDED, TaskRunState.SKIPPED})
 
 
-def initial_task_run_state(*, dependency_count: int) -> TaskRunState:
+def initial_task_run_state(*, dependency_count: int, conditional: bool = False) -> TaskRunState:
     """State a task run starts in, given how many tasks it waits on.
 
-    A task with no dependencies is immediately claimable, so it starts ``READY``
+    An unconditional task with no dependencies is immediately claimable, so it starts ``READY``
     rather than ``PENDING``. With dependencies it starts ``PENDING`` and is moved
     to ``READY`` when they complete (the DAG is resolved here; the rule itself
     does not change).
@@ -44,7 +44,9 @@ def initial_task_run_state(*, dependency_count: int) -> TaskRunState:
     """
     if dependency_count < 0:
         raise InvariantViolationError(f"dependency_count must be >= 0, got {dependency_count}")
-    return TaskRunState.READY if dependency_count == 0 else TaskRunState.PENDING
+    if dependency_count or conditional:
+        return TaskRunState.PENDING
+    return TaskRunState.READY
 
 
 def derive_workflow_run_state(states: Iterable[TaskRunState]) -> WorkflowRunState:

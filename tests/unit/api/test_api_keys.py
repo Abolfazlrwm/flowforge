@@ -147,6 +147,15 @@ class TestApiKeyAuthentication:
 class TestApiKeyRotation:
     """Rotation revokes the old key before the new one is usable."""
 
+    def test_a_second_rotation_is_a_conflict(self, staff_client: APIClient) -> None:
+        """A consumed key cannot issue another replacement."""
+        created = _create(staff_client)
+        url = reverse("api-key-rotate", kwargs={"pk": created.data["id"]})
+        assert staff_client.post(url).status_code == status.HTTP_200_OK
+        repeat = staff_client.post(url)
+        assert repeat.status_code == status.HTTP_409_CONFLICT
+        assert repeat.data["error"]["code"] == "conflict"
+
     def test_rotation_invalidates_the_old_key(self, staff_client: APIClient) -> None:
         """The old credential must stop working the moment it is rotated."""
         created = _create(staff_client)

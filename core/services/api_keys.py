@@ -22,6 +22,7 @@ from datetime import datetime
 from typing import Any
 
 from django.contrib.auth.hashers import check_password, make_password
+from django.db import transaction
 from django.utils import timezone
 
 from core.models import ApiKey, Organization
@@ -75,6 +76,11 @@ def create_api_key(
     return api_key, f"{KEY_PREFIX}_{prefix}_{secret}"
 
 
+class KeyRotationConflictError(Exception):
+    """The source credential was already revoked or replaced."""
+
+
+@transaction.atomic
 def rotate_api_key(*, api_key: ApiKey, now: datetime | None = None) -> tuple[ApiKey, str]:
     """Revoke ``api_key`` and issue a replacement with the same properties.
 
@@ -82,6 +88,9 @@ def rotate_api_key(*, api_key: ApiKey, now: datetime | None = None) -> tuple[Api
     revoked before the new one is returned, so there is no window in which both
     are usable.
     """
+    api_key = ApiKey.objects.select_for_update().get(pk=api_key.pk)
+    if api_key.revoked_at is not None:
+        raise KeyRotationConflictError("Cannot rotate a revoked API key.")
     revoke_api_key(api_key=api_key, now=now)
     return create_api_key(
         organization=api_key.organization,

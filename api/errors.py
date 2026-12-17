@@ -30,6 +30,7 @@ from core.domain.errors import DefinitionError
 from core.domain.schema import DefinitionSchemaError
 from core.repositories.definitions import DefinitionConflictError
 from core.repositories.idempotency import IdempotencyMismatchError
+from core.services.api_keys import KeyRotationConflictError
 from core.services.memberships import MembershipConflictError, MembershipForbiddenError
 from rest_framework import status
 from rest_framework.exceptions import APIException
@@ -144,7 +145,7 @@ def api_exception_handler(  # noqa: PLR0911 - one return per mapped failure is t
     them. The order matters: ``DefinitionConflictError`` subclasses
     ``Exception``, not ``DefinitionError``, so it is checked first.
     """
-    if isinstance(exc, DefinitionConflictError):
+    if isinstance(exc, (DefinitionConflictError, KeyRotationConflictError)):
         return Response(
             error_body(ErrorCode.CONFLICT, str(exc)),
             status=status.HTTP_409_CONFLICT,

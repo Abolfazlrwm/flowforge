@@ -52,6 +52,13 @@ TASK_RETRIES = Counter(
     registry=REGISTRY,
 )
 
+SCHEDULED_TRIGGER_ATTEMPTS = Counter(
+    "flowforge_scheduled_trigger_attempts_total",
+    "Scheduled trigger attempts by outcome (fired, unpublished, or error)",
+    ["outcome"],
+    registry=REGISTRY,
+)
+
 #: A lease expired and the reaper reclaimed the task.
 LEASE_EXPIRATIONS = Counter(
     "flowforge_lease_expirations_total",

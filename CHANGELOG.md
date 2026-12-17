@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Scheduler Prometheus counter for cron outcomes: fired, unpublished, or error.
+
+### Security
+
+- Workers reuse a saved task result only within the claimed task's organization.
+  Unscoped historical results are not used as a shared cache.
+- Token issuance and JWT refresh use the configured authentication throttle.
+- Rotating an API key commits revocation, replacement and audit together. A
+  repeat rotation returns HTTP 409 instead of creating another credential.
+- Updated the locked `filelock` dependency to 4.3.0.
+
+### Fixed
+
+- Conditional roots are evaluated before dispatch. Dependent tasks wait for
+  their join before evaluating `when`; skipped branches need not produce a result.
+- A scheduled occurrence that fails to create its run stays due for retry.
+  A successful run and its clock advance commit together. Other due triggers
+  can still fire in the same pass.
+
 ## [1.0.3] - 2026-12-04
 
 **A dependency refresh with no behavior change.** pika moves to 1.5.0, whose

@@ -105,6 +105,20 @@ class TestRotate:
         assert authenticate_api_key(old_raw) is None
         assert authenticate_api_key(new_raw) == new
 
+    def test_rotation_failure_keeps_original_credential(
+        self, organization: Organization, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Losing the replacement write must not strand a working client."""
+        old, raw = create_api_key(organization=organization, name="ci", scopes=["read"])
+
+        def unavailable(**kwargs: object) -> None:
+            raise RuntimeError("replacement unavailable")
+
+        monkeypatch.setattr("core.services.api_keys.create_api_key", unavailable)
+        with pytest.raises(RuntimeError, match="replacement unavailable"):
+            rotate_api_key(api_key=old)
+        assert authenticate_api_key(raw) == old
+
     def test_rotation_copies_the_key_properties(self, organization: Organization) -> None:
         """The replacement keeps the name, scopes and expiry."""
         old, _ = create_api_key(organization=organization, name="ci", scopes=["write"])
