@@ -1085,6 +1085,13 @@ jobs:
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
+      # The date is a build argument of the production stage's OS upgrade layer:
+      # the layer is rebuilt once per day instead of being restored from the
+      # GHA cache indefinitely (see OS_PACKAGES_REFRESH in the Dockerfile).
+      - name: Date stamp for the OS package refresh
+        id: refresh
+        run: echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+
       - name: Build the production image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -1093,6 +1100,7 @@ jobs:
           push: false
           load: true
           tags: flowforge:supply-chain
+          build-args: OS_PACKAGES_REFRESH=${{ steps.refresh.outputs.day }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -1227,6 +1235,9 @@ jobs:
           tags: |
             ${{ steps.image.outputs.name }}:main-${{ github.sha }}
             ${{ steps.image.outputs.name }}:main
+          # Same value as the scanned build above, so the pushed image is the
+          # one Trivy just scanned (served from the cache populated by it).
+          build-args: OS_PACKAGES_REFRESH=${{ steps.refresh.outputs.day }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
