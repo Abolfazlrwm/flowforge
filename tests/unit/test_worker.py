@@ -672,6 +672,7 @@ def test_a_dns_failure_is_retried_like_any_other_outage() -> None:
 def test_worker_binds_correlation_and_continues_trace(task_run: TaskRun) -> None:
     """A dispatch carrying a correlation id and traceparent is attributed to them."""
     exporter = InMemorySpanExporter()
+    tracing.reset_tracing_for_tests()  # an earlier test may have configured a provider
     tracing.configure_tracing(service_name="worker", exporter=exporter)
     try:
         payload = _payload(task_run, task_type="test.record", config={"tag": "x"})
