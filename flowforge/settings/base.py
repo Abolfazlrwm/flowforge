@@ -288,6 +288,11 @@ HEALTH_CHECK_BROKER_URL = env("RABBITMQ_URL", default="amqp://guest:guest@localh
 # ---------------------------------------------------------------------------
 # Logging / Structlog
 # ---------------------------------------------------------------------------
+# A caller's X-Request-ID is the correlation id of the run it triggers (see
+# core.observability.context). django-structlog 11+ ignores the header unless
+# told to trust it.
+DJANGO_STRUCTLOG_TRUST_UPSTREAM_REQUEST_ID = True
+
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,

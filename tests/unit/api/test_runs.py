@@ -65,6 +65,14 @@ class TestTrigger:
 
         assert WorkflowRun.objects.get().requested_by_id == user.pk
 
+    def test_the_run_keeps_the_callers_request_id(
+        self, user_client: APIClient, published: Any
+    ) -> None:
+        """``X-Request-ID`` becomes the correlation id, as docs/deployment/observability.md says."""
+        _trigger(user_client, HTTP_X_REQUEST_ID="caller-request-42")
+
+        assert WorkflowRun.objects.get().correlation_id == "caller-request-42"
+
     def test_an_unknown_definition_is_404(self, user_client: APIClient, published: Any) -> None:
         """A version that was never published is not a run."""
         response = user_client.post(reverse(LIST_URL), {"name": "etl", "version": 2}, format="json")
