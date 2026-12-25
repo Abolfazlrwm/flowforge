@@ -175,7 +175,7 @@ def reclaim_task_run(
     moment = _resolve_now(now)
     with transaction.atomic():
         task_run = (
-            TaskRun.objects.select_for_update()
+            TaskRun.objects.select_for_update(of=("self",))  # not the shared task row
             .select_related("task")
             .filter(pk=task_run_id, state=TaskRunState.RUNNING.value, lease_expires_at__lt=moment)
             .first()

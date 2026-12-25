@@ -79,11 +79,14 @@ def enqueue_ready_tasks(run: WorkflowRun) -> int:
     production. Locks the READY rows it touches so two schedulers cannot both
     dispatch the same task. Returns the number of rows created (not the number
     considered).
+
+    Only the task runs are locked. Every run of a workflow shares its ``Task`` rows,
+    and locking those too would deadlock with triggers that reference them.
     """
     enqueued = 0
     with transaction.atomic():
         ready = list(
-            TaskRun.objects.select_for_update()
+            TaskRun.objects.select_for_update(of=("self",))
             .filter(workflow_run=run, state=TaskRunState.READY.value)
             .select_related("task")
         )
