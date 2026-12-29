@@ -103,6 +103,12 @@ Documentation = "https://Abolfazlrwm.github.io/flowforge"
 Repository = "https://github.com/Abolfazlrwm/flowforge"
 Issues = "https://github.com/Abolfazlrwm/flowforge/issues"
 
+[tool.uv]
+# Lock for Python 3.11.5 and newer. pymdown-extensions 14 (docs) needs 3.11.5,
+# and no CI job or image runs an earlier 3.11 patch release. Without this the
+# lock has to cover 3.11.0-3.11.4 and the dependency cannot be updated.
+environments = ["python_full_version >= '3.11.5'"]
+
 [tool.hatch.build.targets.wheel]
 packages = ["flowforge", "core", "api"]
 
